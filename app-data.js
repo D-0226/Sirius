@@ -844,7 +844,8 @@ function importRowsImpl(rows){
     const touched = new Set();
     const existingKeys = new Set();
     const findTeamPointForImport = createTeamPointLookup();
-    const unmatchedOpponentIndex = new Map(unmatchedOpponents.map(item=>[String(item.name||'').trim(),item]));
+    const unmatchedOpponentIndex = new Map();
+    unmatchedOpponents.forEach(item=>{const name=String(item.name||'').trim();if(name&&!unmatchedOpponentIndex.has(name))unmatchedOpponentIndex.set(name,item);});
     console.info('MATCH_CSV_SIMPLE_SCHEMA_DIAG_v1',{headerIndex:headerIdx,header,columns:{team:iTeam,date:iDate,place:iPlace,category:iCat,score:iScore,result:iRes,siriusTeam:iSiriusTeam},rowCount:rows.length,firstRows:rows.slice(headerIdx+1,headerIdx+4)});
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
     for(let i=headerIdx+1;i<rows.length;i++){
