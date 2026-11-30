@@ -239,6 +239,9 @@ const __siriusInitPerf = (() => {
 
 /* ---------------- init ---------------- */
 (async function init(){
+  // 保存済み会場メモを同期的に復元し、初期表示から利用できるようにする。
+  try{ loadGroundMemoPosts(); }catch(e){ console.warn('cached ground memo load failed',e); }
+
   // 試合予定は既存の戦績・地図処理とは独立して取得する。
   try{
     const upcomingStarted = __siriusInitPerf.start('試合予定API（非同期）');
@@ -292,17 +295,14 @@ const __siriusInitPerf = (() => {
   try{
     // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
     // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
-    const parallelDataStarted = __siriusInitPerf.start('試合CSV・会場メモ取得（先行並列）');
+    const parallelDataStarted = __siriusInitPerf.start('試合CSV取得（先行）');
     // 会場カタログは未登録会場の補助表示にのみ使用するため、初期化完了を待たず後続処理で遅延取得する。
     // plotUnregisteredGroundCandidates() が必要時に loadSiriusGroundCatalog() を呼び出す。
-    const parallelDataPromise = Promise.all([
-      getPublishedMatchRows(),
-      loadGroundMemosFromSheet(),
-    ]);
+    const parallelDataPromise = getPublishedMatchRows();
 
     const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
-    const [matchRows] = await __siriusInitPerf.measure(
-      '試合CSV・会場メモ取得（並列）',
+    const matchRows = await __siriusInitPerf.measure(
+      '試合CSV取得',
       ()=>parallelDataPromise
     );
     __siriusInitPerf.end(parallelDataStarted);
@@ -356,4 +356,8 @@ const __siriusInitPerf = (() => {
   setTimeout(fixMapSize,200);
   setTimeout(declutterLabels,400);
   __siriusInitPerf.report();
+
+  // 会場メモの最新化は初期化完了後に行い、画面表示を待たせない。
+  const memoRefreshToken=__siriusInitPerf.start('会場メモCSV（バックグラウンド更新）');
+  void loadGroundMemosFromSheet().finally(()=>__siriusInitPerf.end(memoRefreshToken));
 })();
