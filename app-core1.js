@@ -474,6 +474,22 @@ async function refreshGroundMasterInBackground(){
 }
 
 async function loadGroundsFromSheet(){
+  // 基準マスターはアプリ同梱データを即時適用し、最新情報だけをAPIから非同期で補完する。
+  // APIが失敗しても、組み込み済みの会場名・ID・表示可否・座標で画面を継続できる。
+  const embeddedRows=(typeof SIRIUS_GROUND_MASTER_DATA!=='undefined' && Array.isArray(SIRIUS_GROUND_MASTER_DATA))
+    ? SIRIUS_GROUND_MASTER_DATA : [];
+  if(embeddedRows.length){
+    const embeddedApplied=applyGroundMasterRows(embeddedRows,'embedded app-master-data.js');
+    if(embeddedApplied){
+      console.info('[SIRIUS GROUND MASTER] embedded master applied',{
+        count:embeddedRows.length,
+        displayEnabled:embeddedRows.filter(row=>parseGroundDisplayEnabled(row.display_enabled)).length
+      });
+      // 最新マスター（別名等を含む）は裏で更新し、試合履歴・マーカーを再構築する。
+      void refreshGroundMasterInBackground();
+      return true;
+    }
+  }
   // 前回のマスタを先に適用し、初期表示を待たせずに最新データを裏で取得する。
   const cached=readGroundMasterCache();
   if(cached){
