@@ -372,15 +372,6 @@ function applyGroundMasterRows(sourceRows,source){
     };
   });
   rebuildGroundAliasIndex();
-  console.info('GROUND_LOOKUP_DIAG_v2',{
-    masterCount:Object.keys(grounds).length,
-    lookupIndexCount:Object.keys(groundAliasToName||{}).length,
-    masterNameLookupCount:Object.values(grounds).filter(g=>groundAliasToName[normalizeGroundLookupName(g.name)]===g.name).length,
-    lookupSamples:Object.values(grounds).slice(0,5).map(g=>({name:g.name,key:normalizeGroundLookupName(g.name),resolved:resolveGroundName(g.name)}))
-  });
-  console.log('grounds loaded:',Object.keys(grounds).length,'source:',source,
-    'map-enabled:',Object.values(grounds).filter(hasValidGroundCoordinates).length);
-  if(skippedGroundRows.length) console.info('地図ピン対象外（座標未設定/不正または表示無効）:',skippedGroundRows);
   if(duplicateGroundNames.length) console.warn('グラウンドマスタの重複名:',duplicateGroundNames);
   return Object.keys(grounds).length>0;
 }
@@ -403,11 +394,6 @@ async function loadGroundsFromSheet(){
     return false;
   }
 
-  console.info('[SIRIUS GROUND MASTER] embedded master applied',{
-    count:embeddedRows.length,
-    displayEnabled:embeddedRows.filter(row=>parseGroundDisplayEnabled(row.display_enabled)).length,
-    mapEnabled:Object.values(grounds).filter(hasValidGroundCoordinates).length
-  });
   return true;
 }
 
@@ -418,29 +404,11 @@ const GROUND_MEMO_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTE
 
 let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';function loadGroundMemoPosts(){try{const x=JSON.parse(localStorage.getItem(GROUND_MEMO_LOCAL_KEY)||'{}');Object.keys(x).forEach(k=>groundMemoCache[k]=Array.isArray(x[k])?x[k]:[x[k]]);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0&&k!==GROUND_MEMO_LOCAL_KEY).forEach(k=>{const n=k.slice(12),v=localStorage.getItem(k)||'';if(v&&!groundMemoCache[n])groundMemoCache[n]=[{date:'',poster:'',memo:v}]})}catch(e){}}function saveGroundMemoPosts(){try{localStorage.setItem(GROUND_MEMO_LOCAL_KEY,JSON.stringify(groundMemoCache))}catch(e){}}async function loadGroundMemosFromSheet(){
   if(!GROUND_MEMO_CSV_URL)return
-  const totalStarted=performance.now();
   try{
-    const fetchStarted=performance.now();
     const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'default'});
-    const fetchMs=performance.now()-fetchStarted;
     if(!r.ok)throw Error(r.status);
-    const textStarted=performance.now();
     const csvText=await r.text();
-    const textMs=performance.now()-textStarted;
-    const resource=performance.getEntriesByName(GROUND_MEMO_CSV_URL).slice(-1)[0];
-    const cacheDiagnostics={
-      transferSize:resource?resource.transferSize:null,
-      encodedBodySize:resource?resource.encodedBodySize:null,
-      decodedBodySize:resource?resource.decodedBodySize:null,
-      cacheControl:r.headers.get('cache-control'),
-      etag:r.headers.get('etag'),
-      lastModified:r.headers.get('last-modified'),
-      responseType:r.type
-    };
-    const csvParseStarted=performance.now();
     const rows=parseCSV(csvText);
-    const csvParseMs=performance.now()-csvParseStarted;
-    const applyStarted=performance.now();
     const hi=rows.findIndex(r=>r.map(c=>String(c).trim()).includes('ground'));
     if(hi<0)throw Error('grounds_memo CSVにground列がありません');
     const h=rows[hi].map(c=>String(c).trim()),ig=h.indexOf('ground'),im=h.indexOf('memo'),id=h.indexOf('date')>=0?h.indexOf('date'):h.indexOf('updated_at'),ip=h.indexOf('poster')>=0?h.indexOf('poster'):h.indexOf('author');
@@ -461,26 +429,8 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
       const marker=groundMarkers&&groundMarkers[g.name];
       if(marker) marker.setPopupContent(groundPopupHtml(g));
     });
-    const applyMs=performance.now()-applyStarted;
-    console.info('[SIRIUS DATA PERF]',{
-      処理:'会場メモCSV',
-      fetchMs:Math.round(fetchMs*10)/10,
-      textMs:Math.round(textMs*10)/10,
-      csvParseMs:Math.round(csvParseMs*10)/10,
-      applyMs:Math.round(applyMs*10)/10,
-      totalMs:Math.round((performance.now()-totalStarted)*10)/10,
-      bytes:new Blob([csvText]).size,
-      rows:rows.length,
-      memos:memoRows,
-      grounds:Object.keys(sheetCache).length,
-      cache:cacheDiagnostics
-    });
   }catch(e){
     // 通信失敗時は localStorage から復元した最後のメモを保持する。
-    console.error('[SIRIUS DATA PERF] 会場メモCSV取得失敗',{
-      totalMs:Math.round((performance.now()-totalStarted)*10)/10,
-      error:e
-    });
     console.error('ground memo sheet fetch failed; cached memo data retained',e);
   }
 }function getGroundMemoPosts(n){return groundMemoCache[n]||[]}async function addGroundMemoPost(n,m,poster){m=String(m||'').trim();if(!m)return false;const p={date:new Date().toISOString(),poster:String(poster||'').trim(),memo:m};(groundMemoCache[n]||(groundMemoCache[n]=[])).unshift(p);saveGroundMemoPosts();if(!GROUND_MEMO_WRITE_URL)return true;try{await fetch(GROUND_MEMO_WRITE_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'append',ground:n,memo:m,poster:p.poster,date:p.date})});return true}catch(e){return false}}
@@ -654,18 +604,6 @@ function rebuildGroundMatchLinksAndFindUnknownsImpl(){
   });
   const linkedGrounds=Object.values(grounds).filter(g=>g.matches.length>0);
   const registeredMatchCount=linkedGrounds.reduce((sum,g)=>sum+g.matches.length,0);
-  console.info('会場履歴の再紐付け:',{
-    teamMatchesWithVenue:scanned,
-    linkedMatchCount:linked,
-    linkedGroundCount:linkedGrounds.length,
-    registeredMatchCount,
-    unmatchedMatchCount:unknown,
-    unregisteredGroundCandidateCount:Object.keys(unregisteredGroundCandidates||{}).length,
-    unregisteredGroundNames:Object.keys(unregisteredGroundCandidates||{}).sort(),
-    groundMasterNames:Object.values(grounds).map(g=>({name:g.name,aliases:g.aliases||[]})),
-    aliasIndexCount:Object.keys(groundAliasToName||{}).length,
-    samples:linkedGrounds.slice(0,8).map(g=>({ground:g.name,count:g.matches.length}))
-  });
 }
 function rebuildGroundMatchLinksAndFindUnknowns(){
   return rebuildGroundMatchLinksAndFindUnknownsImpl();
@@ -685,7 +623,6 @@ function addUpcomingGroundCandidates(matches){
     const info={date:match.date||'',category:match.category||'',opponent:match.title||match.name||'',score:'',result:''};
     if(!item.matches.some(m=>m.date===info.date&&m.category===info.category&&m.opponent===info.opponent)) item.matches.push(info);
   });
-  console.info('公式試合予定からの未登録会場検出:',{scheduleRows:(Array.isArray(matches)?matches.length:0),venueRows:scanned,unknown:Object.keys(unregisteredGroundCandidates).length});
   return scanned;
 }
 
@@ -720,7 +657,6 @@ async function discoverUnregisteredGroundsFromPublishedCsv(){
     }
     const uniqueVenues=new Set(rows.slice(headerIndex+1).map(row=>String((row||[])[venueIndex]||'').trim()).filter(Boolean)).size;
     const result={ok:true,venueColumn:true,venueRows:scanned,uniqueVenues,unknown:Object.keys(unregisteredGroundCandidates).length};
-    console.info('公開試合CSVからの未登録会場検出:',result);
     return result;
   }catch(error){
     console.warn('公開試合CSVからの未登録会場検出に失敗:',error);
@@ -741,7 +677,7 @@ async function plotUnregisteredGroundCandidates(maxSearches=15){
   const candidates=Object.values(unregisteredGroundCandidates)
     .filter(item=>!resolveGroundName(item.name))
     .sort((a,b)=>(b.matches||[]).length-(a.matches||[]).length);
-  if(!candidates.length){console.info('未登録会場: 0件（正式名・別名照合結果）');return;}
+  if(!candidates.length)return;
   if(!catalog.length){console.warn('会場カタログが取得できないため、未登録会場の表示を保留しました。');return;}
   let plotted=0,unresolved=[],unverified=[];
   const limit=Math.max(0,Number(maxSearches)||0),selected=candidates.slice(0,limit);
@@ -765,9 +701,7 @@ async function plotUnregisteredGroundCandidates(maxSearches=15){
     if(groundsVisible) marker.addTo(map);
     provisionalGroundMarkers[item.name]=marker;plotted++;
   }
-  console.info('会場カタログによる未登録会場の表示結果:',{detected:candidates.length,checked:selected.length,plotted,unresolved,unverified,limit});
   if(plotted&&typeof scheduleGroundCenter==='function') scheduleGroundCenter();
-  if(candidates.length>limit) console.info('今回の表示対象外の未登録会場:',candidates.length-limit);
 }
 
 
