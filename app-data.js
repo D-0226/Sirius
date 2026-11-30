@@ -758,8 +758,12 @@ function importRowsImpl(rows){
     const iDate=col('日付'), iCat=col('カテゴリ'), iMy=col('自チームスコア'), iOpp=col('相手チームスコア'), iRes=col('勝敗'), iTeam=col('FC名'), iPlace=col('場所');
     let added=0, dup=0, noTeam=0, venueRows=0, venueLinked=0; const unmatched = new Set(); const touched = new Set();
     const unmatchedPlaces = new Set();
+    const phaseMs={existingKeyBuild:0,groundUpsert:0,teamLookup:0,duplicateCheck:0,matchInsert:0,markerRefresh:0,renderList:0,persist:0};
+    const addPhase=(name,started)=>{phaseMs[name]+=performance.now()-started;};
+    const keyBuildStarted=performance.now();
     const existingKeys = new Set();
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
+    addPhase('existingKeyBuild',keyBuildStarted);
     for(let i=headerIdx+1;i<rows.length;i++){
       const r = rows[i]||[];
       if(r.every(c=> c===undefined || c===null || String(c).trim()==='')) continue;
@@ -776,6 +780,7 @@ function importRowsImpl(rows){
       // 会場履歴はチーム区分に依存しないため、SIRIUS内対戦の判定より先に登録する。
       // FC名がSIRIUSチーム名であっても、会場履歴を取りこぼさない。
       if(iPlace>=0){
+        const groundStarted=performance.now();
         const place = String(r[iPlace]==null?'':r[iPlace]).trim();
         if(place){
           venueRows++;
@@ -788,6 +793,7 @@ function importRowsImpl(rows){
           });
           if(ok) venueLinked++; else unmatchedPlaces.add(place);
         }
+        addPhase('groundUpsert',groundStarted);
       }
 
       // 旧形式にSIRIUSチーム名が含まれる場合、対外チームとして登録しない。
@@ -801,22 +807,39 @@ function importRowsImpl(rows){
         continue;
       }
 
+      const teamLookupStarted=performance.now();
       const p = findTeamPointForImport(teamRaw);
+      addPhase('teamLookup',teamLookupStarted);
       if(!p){ noTeam++; unmatched.add(teamRaw); queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam}, unmatchedOpponentIndex); continue; }
       const match = {date, category, score, result, place:iPlace>=0?String(r[iPlace]||'').trim():'', opponentTeamName:teamRaw};
-      if(hasMatchKey(existingKeys, p.id, match)){ dup++; continue; }
+      const duplicateStarted=performance.now();
+      const isDuplicate=hasMatchKey(existingKeys, p.id, match);
+      addPhase('duplicateCheck',duplicateStarted);
+      if(isDuplicate){ dup++; continue; }
+      const insertStarted=performance.now();
       addMatch(p.id, match, {silent:true});
       existingKeys.add(matchKey(p.id, match, true));
+      addPhase('matchInsert',insertStarted);
       touched.add(p.id);
       added++;
     }
+    const markerStarted=performance.now();
     touched.forEach(id=>{ const p = points.find(pp=>pp.id===id); if(p) refreshMarkerVisual(p); });
     refreshGroundMarkers();
+    addPhase('markerRefresh',markerStarted);
+    let renderStarted=performance.now();
     renderList();
+    addPhase('renderList',renderStarted);
+    const persistStarted=performance.now();
     persist();
+    addPhase('persist',persistStarted);
     // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
     void saveUnmatchedOpponents();
-    console.info('GROUND_HISTORY_IMPORT_DIAG_v3',{venueRows,venueLinked,unmatchedVenueCount:unmatchedPlaces.size,unmatchedVenueNames:[...unmatchedPlaces]});
+    console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
+      rows:rows.length-headerIdx-1,existingKeys:existingKeys.size,touchedTeams:touched.size,
+      added,dup,noTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
+      ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10]))
+    });
     let msg = `戦績 ${added}件登録`;
     if(dup) msg += `／重複${dup}件スキップ`;
     if(noTeam) msg += `／該当チーム無し${noTeam}件`;
@@ -1111,19 +1134,11 @@ function getRankedTeams(){
 }
 
 function renderList(){
-  const __started=performance.now();
-  try{
+  
     applyTeamFilter();
     const countLabel = document.getElementById('countLabel');
     if(countLabel) countLabel.textContent = `${points.length} 地点 ｜ ${GRADE_LABELS[currentGrade]||currentGrade}`;
-  }finally{
-    console.info('[SIRIUS DATA PERF]',{
-      処理:'チーム一覧描画(renderList)',
-      totalMs:Math.round((performance.now()-__started)*10)/10,
-      teams:Array.isArray(points)?points.length:0
-    });
   }
-}
 
 function downloadFile(filename, content, mime){
   const blob = new Blob([content], {type: mime});
