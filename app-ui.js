@@ -292,16 +292,17 @@ const __siriusInitPerf = (() => {
   try{
     // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
     // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
-    const parallelDataStarted = __siriusInitPerf.start('試合CSV・会場メモ・会場カタログ取得（先行並列）');
+    const parallelDataStarted = __siriusInitPerf.start('試合CSV・会場メモ取得（先行並列）');
+    // 会場カタログは未登録会場の補助表示にのみ使用するため、初期化完了を待たず後続処理で遅延取得する。
+    // plotUnregisteredGroundCandidates() が必要時に loadSiriusGroundCatalog() を呼び出す。
     const parallelDataPromise = Promise.all([
       getPublishedMatchRows(),
       loadGroundMemosFromSheet(),
-      loadSiriusGroundCatalog(),
     ]);
 
     const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
     const [matchRows] = await __siriusInitPerf.measure(
-      '試合CSV・会場メモ・会場カタログ取得（並列）',
+      '試合CSV・会場メモ取得（並列）',
       ()=>parallelDataPromise
     );
     __siriusInitPerf.end(parallelDataStarted);
