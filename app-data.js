@@ -560,6 +560,27 @@ const TEAM_NAME_ALIASES = {
   '弥富JSS U-7B': '弥富JSS',
 };
 
+function createTeamPointLookup(){
+  const exact = new Map(), normalized = new Map();
+  (Array.isArray(points)?points:[]).forEach(point=>{
+    const name=String(point.name||'').trim();
+    if(!exact.has(name)) exact.set(name,point);
+    const norm=normalizeForMatch(name);
+    if(norm&&!normalized.has(norm)) normalized.set(norm,point);
+  });
+  return name=>{
+    const clean=String(name||'').trim();
+    let point=exact.get(clean);
+    if(!point && TEAM_NAME_ALIASES[clean]) point=exact.get(TEAM_NAME_ALIASES[clean]);
+    if(!point) point=normalized.get(normalizeForMatch(clean));
+    if(!point){
+      const base=clean.replace(/[\\s\\u3000]+[AB]$/i,'').trim();
+      if(base && base!==clean) point=exact.get(base)||normalized.get(normalizeForMatch(base));
+    }
+    return point||null;
+  };
+}
+
 function findTeamPoint(name){
   const clean = String(name||'').trim();
   let p = points.find(pp=>String(pp.name||'').trim()===clean);
@@ -661,17 +682,22 @@ async function saveUnmatchedOpponents(){
     console.error('未登録対戦相手の保存に失敗', e);
   }
 }
-function queueUnmatchedOpponent(name,match){
+function queueUnmatchedOpponent(name,match,index=null){
   const clean=String(name||'').trim(); if(!clean)return;
-  let item=unmatchedOpponents.find(x=>String(x.name||'').trim()===clean);
-  if(!item){item={name:clean,matches:[],firstSeenAt:new Date().toISOString()};unmatchedOpponents.push(item);}
+  let item=index ? index.get(clean) : unmatchedOpponents.find(x=>String(x.name||'').trim()===clean);
+  if(!item){
+    item={name:clean,matches:[],firstSeenAt:new Date().toISOString()};
+    unmatchedOpponents.push(item);
+    if(index) index.set(clean,item);
+  }
   const m={...match}; const key=[m.date||'',m.category||'',m.score||'',m.result||'',m.siriusTeam||''].join('|');
   if(!item.matches.some(x=>[x.date||'',x.category||'',x.score||'',x.result||'',x.siriusTeam||''].join('|')===key))item.matches.push(m);
 }
 /* Batch location initialization: register only search results whose display name explicitly contains the team name.
    Unconfirmed locations are held instead of pinning a guessed location. */
-async function autoRegisterUnmatchedOpponentsBatch(){
-  const pending=unmatchedOpponents.slice(); let registered=0,held=0;
+async function autoRegisterUnmatchedOpponentsBatch(maxItems=5){
+  // Nominatimの大量連続検索を避ける。明示的に呼び出した場合も1回最大5件に制限する。
+  const pending=unmatchedOpponents.slice(0,Math.max(0,Math.min(5,Number(maxItems)||0))); let registered=0,held=0;
   const norm=s=>String(s||'').normalize('NFKC').replace(/[\s\u3000]+/g,'').toLowerCase();
   for(const item of pending){
     if(points.some(p=>norm(p.name)===norm(item.name))){unmatchedOpponents=unmatchedOpponents.filter(x=>x!==item);continue;}
@@ -775,8 +801,8 @@ function importRowsImpl(rows){
         continue;
       }
 
-      const p = findTeamPoint(teamRaw);
-      if(!p){ noTeam++; unmatched.add(teamRaw); queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam:(typeof siriusTeam !== 'undefined' ? siriusTeam : '')}); continue; }
+      const p = findTeamPointForImport(teamRaw);
+      if(!p){ noTeam++; unmatched.add(teamRaw); queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam}, unmatchedOpponentIndex); continue; }
       const match = {date, category, score, result, place:iPlace>=0?String(r[iPlace]||'').trim():'', opponentTeamName:teamRaw};
       if(hasMatchKey(existingKeys, p.id, match)){ dup++; continue; }
       addMatch(p.id, match, {silent:true});
@@ -788,7 +814,8 @@ function importRowsImpl(rows){
     refreshGroundMarkers();
     renderList();
     persist();
-    void saveUnmatchedOpponents().then(()=>autoRegisterUnmatchedOpponentsBatch());
+    // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
+    void saveUnmatchedOpponents();
     console.info('GROUND_HISTORY_IMPORT_DIAG_v3',{venueRows,venueLinked,unmatchedVenueCount:unmatchedPlaces.size,unmatchedVenueNames:[...unmatchedPlaces]});
     let msg = `戦績 ${added}件登録`;
     if(dup) msg += `／重複${dup}件スキップ`;
@@ -816,6 +843,8 @@ function importRowsImpl(rows){
     const venueNameStats = new Map();
     const touched = new Set();
     const existingKeys = new Set();
+    const findTeamPointForImport = createTeamPointLookup();
+    const unmatchedOpponentIndex = new Map(unmatchedOpponents.map(item=>[String(item.name||'').trim(),item]));
     console.info('MATCH_CSV_SIMPLE_SCHEMA_DIAG_v1',{headerIndex:headerIdx,header,columns:{team:iTeam,date:iDate,place:iPlace,category:iCat,score:iScore,result:iRes,siriusTeam:iSiriusTeam},rowCount:rows.length,firstRows:rows.slice(headerIdx+1,headerIdx+4)});
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
     for(let i=headerIdx+1;i<rows.length;i++){
