@@ -290,14 +290,20 @@ const __siriusInitPerf = (() => {
   __siriusInitPerf.end(initialUiToken);
 
   try{
-    // 会場マスタを先に確定し、その後に試合CSVを取り込む。
-    // 並列取得だと試合CSVが先に完了して、会場マスタ未読込のまま履歴が未登録扱いになるため順序を固定する。
+    // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
+    // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
+    const parallelDataStarted = __siriusInitPerf.start('試合CSV・会場メモ・会場カタログ取得（先行並列）');
+    const matchRowsPromise = getPublishedMatchRows();
+    const memoPromise = loadGroundMemosFromSheet();
+    const catalogPromise = loadSiriusGroundCatalog();
+
     const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
-    const [liveOk] = await __siriusInitPerf.measure('試合CSV・会場メモ・会場カタログ取得（並列）',()=>Promise.all([
-      loadMatchesFromSheet({silent:true}),
-      loadGroundMemosFromSheet(),
-      loadSiriusGroundCatalog(),
-    ]));
+    const [matchRows, memoOk, catalogOk] = await __siriusInitPerf.measure(
+      '試合CSV・会場メモ・会場カタログ取得（並列）',
+      ()=>Promise.all([matchRowsPromise, memoPromise, catalogPromise])
+    );
+    __siriusInitPerf.end(parallelDataStarted);
+    const liveOk = await loadMatchesFromSheet({silent:true, rows:matchRows});
     if(groundsOk){
       rebuildGroundMatchLinksAndFindUnknowns();
       refreshGroundMarkers();
