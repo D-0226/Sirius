@@ -306,10 +306,10 @@ const __siriusInitPerf = (() => {
       ()=>parallelDataPromise
     );
     __siriusInitPerf.end(parallelDataStarted);
-    const liveOk = await loadMatchesFromSheet({silent:true, rows:matchRows});
+    const liveOk = await __siriusInitPerf.measure('試合データ取込',()=>loadMatchesFromSheet({silent:true, rows:matchRows}));
     if(groundsOk){
-      rebuildGroundMatchLinksAndFindUnknowns();
-      refreshGroundMarkers();
+      await __siriusInitPerf.measure('会場履歴再紐付け',()=>rebuildGroundMatchLinksAndFindUnknowns());
+      await __siriusInitPerf.measure('グラウンドマーカー更新',()=>refreshGroundMarkers());
       // 予定APIがグラウンド読込より先に完了していても、ここで予定会場を取り込む。
       if(typeof addUpcomingGroundCandidates==='function' && Array.isArray(siriusUpcomingMatches)) addUpcomingGroundCandidates(siriusUpcomingMatches);
       // 試合オブジェクトに会場が保持されていない場合に備え、公開CSV自体からも会場列を走査する。

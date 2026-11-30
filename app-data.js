@@ -698,6 +698,16 @@ async function autoRegisterUnmatchedOpponentsBatch(){
 }
 // rows: array of arrays (raw cell values). Auto-detects header row & shape, then imports.
 function importRows(rows){
+  const __started=performance.now();
+  try{return importRowsImpl(rows);}
+  finally{console.info('[SIRIUS DATA PERF]',{
+    処理:'試合CSV取込(importRows)',
+    totalMs:Math.round((performance.now()-__started)*10)/10,
+    rows:Array.isArray(rows)?rows.length:0,
+    teams:Array.isArray(points)?points.length:0
+  });}
+}
+function importRowsImpl(rows){
   // find a plausible header row within the first 15 rows
   let headerIdx = -1, header = null;
   const maxScan = Math.min(rows.length, 15);
@@ -1071,9 +1081,18 @@ function getRankedTeams(){
 }
 
 function renderList(){
-  applyTeamFilter();
-  const countLabel = document.getElementById('countLabel');
-  if(countLabel) countLabel.textContent = `${points.length} 地点 ｜ ${GRADE_LABELS[currentGrade]||currentGrade}`;
+  const __started=performance.now();
+  try{
+    applyTeamFilter();
+    const countLabel = document.getElementById('countLabel');
+    if(countLabel) countLabel.textContent = `${points.length} 地点 ｜ ${GRADE_LABELS[currentGrade]||currentGrade}`;
+  }finally{
+    console.info('[SIRIUS DATA PERF]',{
+      処理:'チーム一覧描画(renderList)',
+      totalMs:Math.round((performance.now()-__started)*10)/10,
+      teams:Array.isArray(points)?points.length:0
+    });
+  }
 }
 
 function downloadFile(filename, content, mime){
