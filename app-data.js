@@ -155,48 +155,117 @@ function loadSiriusGroundCatalog({force=false} = {}){
 }
 
 let siriusUpcomingMatches = [];
+const SIRIUS_UPCOMING_CACHE_KEY = 'fcsirius_upcoming_matches_v1';
+let siriusUpcomingCacheAvailable = false;
+
+// 前回の正常取得結果を同期的に復元。ネットワーク応答を待たず予定を表示する。
+function loadCachedSiriusUpcomingMatches(){
+  try{
+    const raw = localStorage.getItem(SIRIUS_UPCOMING_CACHE_KEY);
+    if(!raw) return false;
+    const cached = JSON.parse(raw);
+    if(!cached || !Array.isArray(cached.matches)) return false;
+    siriusUpcomingMatches = cached.matches;
+    siriusUpcomingCacheAvailable = true;
+    renderSiriusUpcomingPanel({
+      ok:true,
+      matches:cached.matches,
+      fetchedAt:cached.fetchedAt || '',
+      cached:true
+    });
+    console.info('[SIRIUS UPCOMING CACHE]', {
+      status:'hit',
+      rows:cached.matches.length,
+      cachedAt:cached.cachedAt || ''
+    });
+    return true;
+  }catch(error){
+    console.warn('[SIRIUS UPCOMING CACHE] 読込失敗',error);
+    return false;
+  }
+}
+
+function saveSiriusUpcomingMatches(payload){
+  try{
+    if(!payload || !Array.isArray(payload.matches)) return;
+    localStorage.setItem(SIRIUS_UPCOMING_CACHE_KEY,JSON.stringify({
+      matches:payload.matches,
+      fetchedAt:payload.fetchedAt || '',
+      cachedAt:new Date().toISOString()
+    }));
+    siriusUpcomingCacheAvailable = true;
+  }catch(error){
+    console.warn('[SIRIUS UPCOMING CACHE] 保存失敗',error);
+  }
+}
 
 function loadSiriusUpcomingMatches(){
+  // 予定パネルを先に表示し、同時に最新データを取得する。
+  if(!siriusUpcomingCacheAvailable) loadCachedSiriusUpcomingMatches();
   if(!SIRIUS_UPCOMING_API_URL || SIRIUS_UPCOMING_API_URL.indexOf('/exec') < 0 || SIRIUS_UPCOMING_API_URL.startsWith('PASTE_')){
     console.warn('SIRIUS予定取得: SIRIUS_UPCOMING_API_URL が未設定です');
-    renderSiriusUpcomingPanel({ok:false,error:'予定取得APIが未設定です'});
+    if(!siriusUpcomingCacheAvailable) renderSiriusUpcomingPanel({ok:false,error:'予定取得APIが未設定です'});
     return Promise.resolve(false);
   }
+  const requestStarted = performance.now();
   return new Promise(resolve=>{
     const callbackName = '__siriusUpcomingCallback_' + Date.now() + '_' + Math.floor(Math.random()*100000);
     const script = document.createElement('script');
     let finished = false;
+    const finish = ok=>{
+      if(finished) return;
+      finished = true;
+      clearTimeout(timer);
+      cleanup();
+      console.info('[SIRIUS UPCOMING PERF]',{
+        処理:'試合予定API',
+        totalMs:Math.round((performance.now()-requestStarted)*10)/10,
+        result:ok?'success':'failure',
+        cacheUsed:siriusUpcomingCacheAvailable
+      });
+      resolve(ok);
+    };
     const cleanup = ()=>{
       if(script.parentNode) script.parentNode.removeChild(script);
       try{ delete window[callbackName]; }catch(_){ window[callbackName] = undefined; }
     };
     const timer = setTimeout(()=>{
-      if(finished) return;
-      finished = true; cleanup();
-      renderSiriusUpcomingPanel({ok:false,error:'公式サイトの予定取得がタイムアウトしました'});
-      resolve(false);
+      if(siriusUpcomingCacheAvailable){
+        console.warn('試合予定APIがタイムアウトしました。前回取得データを表示しています。');
+      }else{
+        renderSiriusUpcomingPanel({ok:false,error:'公式サイトの予定取得がタイムアウトしました'});
+      }
+      finish(false);
     },15000);
     window[callbackName] = payload=>{
       if(finished) return;
-      finished = true; clearTimeout(timer); cleanup();
       if(payload && payload.ok && Array.isArray(payload.matches)){
         siriusUpcomingMatches = payload.matches;
+        siriusUpcomingCacheAvailable = true;
+        saveSiriusUpcomingMatches(payload);
         renderSiriusUpcomingPanel(payload);
         if(typeof addUpcomingGroundCandidates==='function' && typeof grounds!=='undefined' && Object.keys(grounds).length){
           addUpcomingGroundCandidates(siriusUpcomingMatches);
           void plotUnregisteredGroundCandidates(15);
         }
-        resolve(true);
+        finish(true);
       }else{
-        renderSiriusUpcomingPanel({ok:false,error:(payload&&payload.error)||'予定を取得できませんでした'});
-        resolve(false);
+        if(!siriusUpcomingCacheAvailable){
+          renderSiriusUpcomingPanel({ok:false,error:(payload&&payload.error)||'予定を取得できませんでした'});
+        }else{
+          console.warn('予定APIの応答が不正です。前回取得データを維持します。',payload && payload.error);
+        }
+        finish(false);
       }
     };
     script.onerror = ()=>{
       if(finished) return;
-      finished = true; clearTimeout(timer); cleanup();
-      renderSiriusUpcomingPanel({ok:false,error:'予定取得APIに接続できませんでした'});
-      resolve(false);
+      if(siriusUpcomingCacheAvailable){
+        console.warn('予定取得APIに接続できませんでした。前回取得データを表示しています。');
+      }else{
+        renderSiriusUpcomingPanel({ok:false,error:'予定取得APIに接続できませんでした'});
+      }
+      finish(false);
     };
     script.src = SIRIUS_UPCOMING_API_URL + (SIRIUS_UPCOMING_API_URL.includes('?')?'&':'?') +
       'callback=' + encodeURIComponent(callbackName) + '&_=' + Date.now();
