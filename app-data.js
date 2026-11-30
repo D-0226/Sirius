@@ -763,6 +763,7 @@ function importRowsImpl(rows){
     const keyBuildStarted=performance.now();
     const existingKeys = new Set();
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
+    const initialExistingKeyCount=existingKeys.size;
     addPhase('existingKeyBuild',keyBuildStarted);
     for(let i=headerIdx+1;i<rows.length;i++){
       const r = rows[i]||[];
@@ -836,7 +837,7 @@ function importRowsImpl(rows){
     // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
     void saveUnmatchedOpponents();
     console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
-      rows:rows.length-headerIdx-1,existingKeys:existingKeys.size,touchedTeams:touched.size,
+      rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
       added,dup,noTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
       ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10]))
     });
@@ -1134,11 +1135,10 @@ function getRankedTeams(){
 }
 
 function renderList(){
-  
-    applyTeamFilter();
-    const countLabel = document.getElementById('countLabel');
-    if(countLabel) countLabel.textContent = `${points.length} 地点 ｜ ${GRADE_LABELS[currentGrade]||currentGrade}`;
-  }
+  applyTeamFilter();
+  const countLabel = document.getElementById('countLabel');
+  if(countLabel) countLabel.textContent = `${points.length} 地点 ｜ ${GRADE_LABELS[currentGrade]||currentGrade}`;
+}
 
 function downloadFile(filename, content, mime){
   const blob = new Blob([content], {type: mime});
