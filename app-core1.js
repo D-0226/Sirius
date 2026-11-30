@@ -427,8 +427,10 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
     const textStarted=performance.now();
     const csvText=await r.text();
     const textMs=performance.now()-textStarted;
-    const parseStarted=performance.now();
+    const csvParseStarted=performance.now();
     const rows=parseCSV(csvText);
+    const csvParseMs=performance.now()-csvParseStarted;
+    const applyStarted=performance.now();
     const hi=rows.findIndex(r=>r.map(c=>String(c).trim()).includes('ground'));
     if(hi<0)throw Error('grounds_memo CSVにground列がありません');
     const h=rows[hi].map(c=>String(c).trim()),ig=h.indexOf('ground'),im=h.indexOf('memo'),id=h.indexOf('date')>=0?h.indexOf('date'):h.indexOf('updated_at'),ip=h.indexOf('poster')>=0?h.indexOf('poster'):h.indexOf('author');
@@ -444,12 +446,13 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
     groundMemoCache=sheetCache;
     try{localStorage.removeItem(GROUND_MEMO_LOCAL_KEY);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>localStorage.removeItem(k))}catch(storageError){}
     saveGroundMemoPosts();
-    const parseMs=performance.now()-parseStarted;
+    const applyMs=performance.now()-applyStarted;
     console.info('[SIRIUS DATA PERF]',{
       処理:'会場メモCSV',
       fetchMs:Math.round(fetchMs*10)/10,
       textMs:Math.round(textMs*10)/10,
-      parseMs:Math.round(parseMs*10)/10,
+      csvParseMs:Math.round(csvParseMs*10)/10,
+      applyMs:Math.round(applyMs*10)/10,
       totalMs:Math.round((performance.now()-totalStarted)*10)/10,
       bytes:new Blob([csvText]).size,
       rows:rows.length,
