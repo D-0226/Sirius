@@ -252,8 +252,11 @@ const __siriusInitPerf = (() => {
   // CSV取得完了は後段の会場マスター適用後まで待ち、既存の会場名解決順序を維持する。
   const parallelDataStarted = __siriusInitPerf.start('試合CSV取得（先行・初期化と並行）');
   const parallelDataPromise = getPublishedMatchRows();
-  // 後段で await するまでの間に取得失敗しても unhandled rejection にしない。
-  parallelDataPromise.catch(()=>{});
+  // 取得完了時点で計測を閉じる。成功・失敗の両方を処理し、後段のawaitには元のPromiseを使う。
+  parallelDataPromise.then(
+    ()=>__siriusInitPerf.end(parallelDataStarted),
+    ()=>__siriusInitPerf.end(parallelDataStarted)
+  );
 
   // まずチームを即時表示。外部CSV/グラウンド取得でエラーが起きても、
   // 地図本体が「0地点」のまま止まらないようにする。
@@ -309,7 +312,6 @@ const __siriusInitPerf = (() => {
       '試合CSV取得',
       ()=>parallelDataPromise
     );
-    __siriusInitPerf.end(parallelDataStarted);
     const liveOk = await __siriusInitPerf.measure('試合データ取込',()=>loadMatchesFromSheet({silent:true, rows:matchRows}));
     if(groundsOk){
       await __siriusInitPerf.measure('会場履歴再紐付け',()=>rebuildGroundMatchLinksAndFindUnknowns());
