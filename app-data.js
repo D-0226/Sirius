@@ -26,11 +26,30 @@ function parseCSV(text){
   return rows.filter(r => !(r.length===1 && r[0]===''));
 }
 
+// 同じ初期化中に戦績取込と未登録会場走査が同じ公開CSVを使うため、取得・解析結果を共有する。
+let publishedMatchRowsPromise = null;
+function getPublishedMatchRows(){
+  if(!publishedMatchRowsPromise){
+    publishedMatchRowsPromise = (async()=>{
+      const res = await fetch(ALL_GRADES_CSV_URL, {cache:'no-store'});
+      if(!res.ok) throw new Error('HTTP '+res.status);
+      return parseCSV(await res.text());
+    })().catch(error=>{
+      publishedMatchRowsPromise = null;
+      throw error;
+    });
+  }
+  return publishedMatchRowsPromise;
+}
+
 async function fetchAndImportCsv(url){
-  const res = await fetch(url, {cache:'no-store'});
-  if(!res.ok) throw new Error('HTTP '+res.status);
-  const text = await res.text();
-  const rows = parseCSV(text);
+  const rows = url === ALL_GRADES_CSV_URL
+    ? await getPublishedMatchRows()
+    : await (async()=>{
+        const res = await fetch(url, {cache:'no-store'});
+        if(!res.ok) throw new Error('HTTP '+res.status);
+        return parseCSV(await res.text());
+      })();
   importRows(rows);
 }
 
