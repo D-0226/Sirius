@@ -864,7 +864,7 @@ function importRowsImpl(rows){
     const iPlace = ['place','venue','ground','場所','会場','グラウンド','試合会場','会場名'].map(k=>col(k)).find(i=>i>=0) ?? -1;
     let added=0, dup=0, noTeam=0, internalAdded=0, internalDup=0, venueRows=0, venueLinked=0, scannedRows=0, skippedNoTeam=0;
     const simpleImportStarted=performance.now();
-    const phaseMs={existingKeyBuild:0,groundUpsert:0,teamLookup:0,duplicateCheck:0,matchInsert:0,markerRefresh:0,renderList:0,persist:0};
+    const phaseMs={rowNormalize:0,venueAudit:0,existingKeyBuild:0,groundUpsert:0,teamLookup:0,duplicateCheck:0,matchInsert:0,internalMatch:0,unmatchedQueue:0,markerRefresh:0,renderList:0,persist:0};
     const addSimplePhase=(name,started)=>{phaseMs[name]+=performance.now()-started;};    const unmatched = new Set(), unmatchedPlaces = new Set();
     const venueNameStats = new Map();
     const touched = new Set();
@@ -881,6 +881,7 @@ function importRowsImpl(rows){
       const r = rows[i]||[];
       if(r.every(c=> c===undefined || c===null || String(c).trim()==='')) continue;
       scannedRows++;
+      const normalizeStarted=performance.now();
       const teamRaw = String(r[iTeam]==null?'':r[iTeam]).trim();
       const date = normalizeDateStr(String(r[iDate]==null?'':r[iDate]));
       const category = String(iCat>=0 && r[iCat]!=null?r[iCat]:'').trim();
@@ -891,14 +892,17 @@ function importRowsImpl(rows){
       const pkScore = String(iPkScore>=0 && r[iPkScore]!=null?r[iPkScore]:'').trim();
       const matchTypeRaw = String(iMatchType>=0 && r[iMatchType]!=null?r[iMatchType]:'').trim().toLowerCase();
       const place = String(iPlace>=0 && r[iPlace]!=null?r[iPlace]:'').trim();
+      addSimplePhase('rowNormalize',normalizeStarted);
       // 会場名ごとの出現件数とマスター照合先を記録（診断専用・データ変更なし）。
       if(place){
+        const venueAuditStarted=performance.now();
         const canonicalGround = typeof resolveGroundName==='function' ? resolveGroundName(place) : null;
         const venueStat = venueNameStats.get(place) || {rows:0,canonicalGround:canonicalGround||'',matchedRows:0,unmatchedRows:0};
         venueStat.rows++;
         if(canonicalGround){ venueStat.canonicalGround=canonicalGround; venueStat.matchedRows++; }
         else venueStat.unmatchedRows++;
         venueNameStats.set(place,venueStat);
+        addSimplePhase('venueAudit',venueAuditStarted);
       }
       // 会場列を先に処理し、チーム名が空欄の行でも履歴を取りこぼさない。
       if(place){
@@ -910,8 +914,10 @@ function importRowsImpl(rows){
         if(ok) venueLinked++; else unmatchedPlaces.add(place);
       }
       if(!teamRaw){ skippedNoTeam++; continue; }
+      const internalCheckStarted=performance.now();
       const isInternal = matchTypeRaw==='internal' || matchTypeRaw==='チーム内' ||
         (isSiriusTeamName(teamRaw) && isSiriusTeamName(siriusTeam));
+      addSimplePhase('internalMatch',internalCheckStarted);
       if(isInternal){
         const insertStarted=performance.now();
         const inserted=upsertInternalMatch({team:teamRaw,siriusTeam:siriusTeam,date,category,score,pkScore,result});
@@ -926,7 +932,13 @@ function importRowsImpl(rows){
       const teamLookupStarted=performance.now();
       const p = findTeamPoint(teamRaw);
       addSimplePhase('teamLookup',teamLookupStarted);
-      if(!p){ noTeam++; unmatched.add(teamRaw); queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam:(typeof siriusTeam !== 'undefined' ? siriusTeam : '')}); continue; }
+      if(!p){
+        noTeam++; unmatched.add(teamRaw);
+        const unmatchedStarted=performance.now();
+        queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam:(typeof siriusTeam !== 'undefined' ? siriusTeam : '')},unmatchedOpponentIndex);
+        addSimplePhase('unmatchedQueue',unmatchedStarted);
+        continue;
+      }
       const match = {date, category, score, result, siriusTeam, pkScore, matchType:'external', opponentTeamName:teamRaw, place};
       const duplicateStarted=performance.now();
       const isDuplicate=hasMatchKey(existingKeys, p.id, match);
@@ -971,6 +983,7 @@ function importRowsImpl(rows){
       schema:'simple',rows:scannedRows,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
       added,dup,noTeam,internalAdded,internalDup,skippedNoTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
       ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10])),
+      measuredMs:Math.round(phaseTotal*10)/10,
       otherMs:Math.round(Math.max(0,performance.now()-simpleImportStarted-phaseTotal)*10)/10
     });
     return;
