@@ -31,11 +31,30 @@ let publishedMatchRowsPromise = null;
 function getPublishedMatchRows(){
   if(!publishedMatchRowsPromise){
     publishedMatchRowsPromise = (async()=>{
+      const totalStarted = performance.now();
+      const fetchStarted = performance.now();
       const res = await fetch(ALL_GRADES_CSV_URL, {cache:'no-store'});
+      const fetchMs = performance.now() - fetchStarted;
       if(!res.ok) throw new Error('HTTP '+res.status);
-      return parseCSV(await res.text());
+      const textStarted = performance.now();
+      const csvText = await res.text();
+      const textMs = performance.now() - textStarted;
+      const parseStarted = performance.now();
+      const rows = parseCSV(csvText);
+      const parseMs = performance.now() - parseStarted;
+      console.info('[SIRIUS DATA PERF]', {
+        処理:'試合CSV',
+        fetchMs:Math.round(fetchMs*10)/10,
+        textMs:Math.round(textMs*10)/10,
+        parseMs:Math.round(parseMs*10)/10,
+        totalMs:Math.round((performance.now()-totalStarted)*10)/10,
+        bytes:new Blob([csvText]).size,
+        rows:rows.length
+      });
+      return rows;
     })().catch(error=>{
       publishedMatchRowsPromise = null;
+      console.error('[SIRIUS DATA PERF] 試合CSV取得失敗',error);
       throw error;
     });
   }
@@ -85,6 +104,7 @@ function loadSiriusGroundCatalog({force=false} = {}){
     return Promise.resolve(false);
   }
   siriusGroundCatalogLoadPromise = new Promise(resolve=>{
+    const requestStarted = performance.now();
     const callbackName = '__siriusGroundCatalogCallback_' + Date.now() + '_' + Math.floor(Math.random()*100000);
     const script = document.createElement('script');
     let finished = false;
@@ -108,7 +128,15 @@ function loadSiriusGroundCatalog({force=false} = {}){
       if(payload && payload.ok && Array.isArray(payload.grounds)){
         siriusGroundCatalog = payload.grounds;
         siriusGroundCatalogLoaded = true;
-        console.info('会場カタログ取得完了:', {count:payload.count || payload.grounds.length, coordinateCount:payload.grounds.filter(g=>g.lat!==null && g.lat!=='' && g.lng!==null && g.lng!=='' && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))).length});
+        const resource = performance.getEntriesByName(script.src).slice(-1)[0];
+        console.info('[SIRIUS DATA PERF]', {
+          処理:'会場カタログAPI',
+          totalMs:Math.round((performance.now()-requestStarted)*10)/10,
+          rows:payload.grounds.length,
+          coordinateRows:payload.grounds.filter(g=>g.lat!==null && g.lat!=='' && g.lng!==null && g.lng!=='' && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))).length,
+          transferSize:resource ? resource.transferSize : null,
+          encodedBodySize:resource ? resource.encodedBodySize : null
+        });
         finish(true);
       }else{
         console.warn('会場カタログAPI応答が不正です', payload && payload.error);
