@@ -101,9 +101,7 @@ function makeTileLayer(key){
 let currentTile = makeTileLayer('pale').addTo(map);
 
 /* ---------------- grounds (試合会場) ---------------- */
-// Google Sheets の「grounds」タブをグラウンドマスタとして利用。
-// GROUND_COORDS は廃止し、地図上のグラウンド情報はこのシートを唯一の参照元とする。
-const GROUNDS_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTEA-Qh6qyA6ODIbsqqYmWh7AfABhhpJbpXLi571XVoj86uHFJaWgDYt3vbVKOm9gO3Y9i5Vxjqesub/pub?gid=1698737875&single=true&output=csv';
+// 会場基準マスターは app-master-data.js を参照。Google Sheets は観戦メモ等の可変情報に利用する。
 
 // 公式・自治体等で確認できたグラウンド情報の補完。
 // Google Sheetsのgroundsマスタを置き換えず、確認済みの項目だけを上書き補完する。
@@ -327,62 +325,6 @@ function groundIcon(){
   });
 }
 
-// 地図表示用の確定会場マスターAPI。候補カタログAPI（?type=grounds）とは分離する。
-const GROUND_MASTER_API_URL = 'https://script.google.com/macros/s/AKfycbwo1C-XsWwk8l1JRMe0yyWR9jQzVyCoURTiEjzKKCuLM9O775H9vWouCRKoZQNINnfWhA/exec';
-
-function fetchGroundMasterJsonp(){
-  return new Promise((resolve,reject)=>{
-    const callbackName='__siriusGroundMasterCallback';
-    const script=document.createElement('script');
-    let settled=false;
-    const cleanup=()=>{
-      if(settled) return;
-      settled=true;
-      try{ delete window[callbackName]; }catch(e){ window[callbackName]=undefined; }
-      if(script.parentNode) script.parentNode.removeChild(script);
-    };
-    window[callbackName]=(payload)=>{
-      cleanup();
-      if(payload && payload.ok && Array.isArray(payload.grounds)) resolve(payload.grounds);
-      else reject(new Error(payload && payload.error || 'ground-master API response invalid'));
-    };
-    script.onerror=()=>{
-      cleanup();
-      reject(new Error('ground-master API JSONP load failed'));
-    };
-    script.src=GROUND_MASTER_API_URL+'?type=ground-master&callback='+callbackName+'&_='+Date.now();
-    document.head.appendChild(script);
-  });
-}
-
-const GROUND_MASTER_CACHE_KEY = 'sirius_ground_master_cache_v1';
-
-function readGroundMasterCache(){
-  try{
-    const raw=localStorage.getItem(GROUND_MASTER_CACHE_KEY);
-    if(!raw) return null;
-    const cached=JSON.parse(raw);
-    if(cached && cached.version===1 && Array.isArray(cached.rows) && cached.rows.length) return cached;
-  }catch(error){
-    console.warn('グラウンドマスタキャッシュを読み込めませんでした:',error);
-  }
-  return null;
-}
-
-function writeGroundMasterCache(rows){
-  try{
-    localStorage.setItem(GROUND_MASTER_CACHE_KEY,JSON.stringify({
-      version:1,
-      savedAt:new Date().toISOString(),
-      rows
-    }));
-    return true;
-  }catch(error){
-    console.warn('グラウンドマスタキャッシュを保存できませんでした:',error);
-    return false;
-  }
-}
-
 function applyGroundMasterRows(sourceRows,source){
   grounds={};
   const skippedGroundRows=[],duplicateGroundNames=[];
@@ -443,108 +385,30 @@ function applyGroundMasterRows(sourceRows,source){
   return Object.keys(grounds).length>0;
 }
 
-async function refreshGroundMasterInBackground(){
-  const started=performance.now();
-  try{
-    const rows=await fetchGroundMasterJsonp();
-    const fetchedAt=performance.now();
-    if(!Array.isArray(rows)||!rows.length) throw new Error('ground-master API returned no rows');
-    writeGroundMasterCache(rows);
-    const applied=applyGroundMasterRows(rows,'ground-master API (background refresh)');
-    const appliedAt=performance.now();
-    if(applied){
-      // キャッシュ版で先に取り込んだ試合履歴を、最新マスタへ再紐付けする。
-      if(typeof rebuildGroundMatchLinksAndFindUnknowns==='function') rebuildGroundMatchLinksAndFindUnknowns();
-      if(typeof refreshGroundMarkers==='function') refreshGroundMarkers();
-      if(typeof plotUnregisteredGroundCandidates==='function' && Object.keys(unregisteredGroundCandidates||{}).length){
-        void plotUnregisteredGroundCandidates(15);
-      }
-    }
-    console.info('[SIRIUS GROUND CACHE] background refresh complete',{
-      count:rows.length,
-      fetchMs:Math.round((fetchedAt-started)*10)/10,
-      applyMs:Math.round((appliedAt-fetchedAt)*10)/10,
-      totalMs:Math.round((appliedAt-started)*10)/10
-    });
-    return applied;
-  }catch(error){
-    console.warn('[SIRIUS GROUND CACHE] background refresh failed; cached master remains active:',error);
-    return false;
-  }
-}
-
 async function loadGroundsFromSheet(){
-  // 基準マスターはアプリ同梱データを即時適用し、最新情報だけをAPIから非同期で補完する。
-  // APIが失敗しても、組み込み済みの会場名・ID・表示可否・座標で画面を継続できる。
+  // 会場基準マスターは app-master-data.js を唯一の正本とする。
+  // Google Sheets の ground マスターAPI/CSVへはアクセスしない。
   const embeddedRows=(typeof SIRIUS_GROUND_MASTER_DATA!=='undefined' && Array.isArray(SIRIUS_GROUND_MASTER_DATA))
     ? SIRIUS_GROUND_MASTER_DATA : [];
-  if(embeddedRows.length){
-    const embeddedApplied=applyGroundMasterRows(embeddedRows,'embedded app-master-data.js');
-    if(embeddedApplied){
-      console.info('[SIRIUS GROUND MASTER] embedded master applied',{
-        count:embeddedRows.length,
-        displayEnabled:embeddedRows.filter(row=>parseGroundDisplayEnabled(row.display_enabled)).length
-      });
-      // 最新マスター（別名等を含む）は裏で更新し、試合履歴・マーカーを再構築する。
-      void refreshGroundMasterInBackground();
-      return true;
-    }
-  }
-  // 前回のマスタを先に適用し、初期表示を待たせずに最新データを裏で取得する。
-  const cached=readGroundMasterCache();
-  if(cached){
-    const cacheAgeMs=Date.now()-Date.parse(cached.savedAt||'');
-    const applied=applyGroundMasterRows(cached.rows,'localStorage cache');
-    if(applied){
-      console.info('[SIRIUS GROUND CACHE] cache hit',{
-        count:cached.rows.length,
-        ageHours:Number.isFinite(cacheAgeMs)?Math.round(cacheAgeMs/360000)/10:null
-      });
-      void refreshGroundMasterInBackground();
-      return true;
-    }
+  if(!embeddedRows.length){
+    console.error('[SIRIUS GROUND MASTER] app-master-data.js が未読込、またはデータが空です。');
+    toast('会場マスターを読み込めませんでした。再読み込みしてください。');
+    return false;
   }
 
-  let sourceRows=[];
-  let source='ground-master API';
-  let fromApi=false;
-  try{
-    const master=await fetchGroundMasterJsonp();
-    if(master.length){
-      sourceRows=master;
-      fromApi=true;
-    }else throw new Error('ground-master API returned no rows');
-  }catch(apiError){
-    console.warn('確定会場マスターAPIを取得できないため、従来CSVへフォールバックします。',apiError);
-    try{
-      if(!GROUNDS_CSV_URL) throw apiError;
-      const res=await fetch(GROUNDS_CSV_URL,{cache:'no-store'});
-      if(!res.ok) throw new Error('HTTP '+res.status);
-      const rows=parseCSV(await res.text());
-      const headerIdx=rows.findIndex(r=>r.map(c=>String(c).trim()).includes('ground'));
-      if(headerIdx===-1) throw new Error('groundsヘッダが見つかりません');
-      const header=rows[headerIdx].map(c=>String(c).trim());
-      const idx=name=>header.indexOf(name);
-      const iGround=idx('ground'),iAddress=idx('address'),iLat=idx('lat'),iLng=idx('lng');
-      const iAccuracy=idx('accuracy'),iMap=idx('map_url'),iSource=idx('source_url'),iUpdated=idx('updated_at');
-      if(iGround<0||iLat<0||iLng<0) throw new Error('ground / lat / lng が不足しています');
-      sourceRows=rows.slice(headerIdx+1).map(r=>({
-        ground:r[iGround],address:iAddress>=0?r[iAddress]:'',lat:iLat>=0?r[iLat]:'',
-        lng:iLng>=0?r[iLng]:'',accuracy:iAccuracy>=0?r[iAccuracy]:'',
-        mapUrl:iMap>=0?r[iMap]:'',sourceUrl:iSource>=0?r[iSource]:'',
-        updatedAt:iUpdated>=0?r[iUpdated]:'',aliases:[],displayEnabled:true
-      }));
-      source='legacy CSV fallback';
-    }catch(csvError){
-      console.error('grounds source fetch failed',csvError);
-      toast('グラウンド情報の取得に失敗しました');
-      return false;
-    }
+  const applied=applyGroundMasterRows(embeddedRows,'embedded app-master-data.js');
+  if(!applied){
+    console.error('[SIRIUS GROUND MASTER] 組み込みマスターを適用できませんでした。');
+    toast('会場マスターの適用に失敗しました。');
+    return false;
   }
 
-  const applied=applyGroundMasterRows(sourceRows,source);
-  if(applied && fromApi) writeGroundMasterCache(sourceRows);
-  return applied;
+  console.info('[SIRIUS GROUND MASTER] embedded master applied',{
+    count:embeddedRows.length,
+    displayEnabled:embeddedRows.filter(row=>parseGroundDisplayEnabled(row.display_enabled)).length,
+    mapEnabled:Object.values(grounds).filter(hasValidGroundCoordinates).length
+  });
+  return true;
 }
 
 // Apps Scriptウェブアプリのデプロイ後URL(書き込み用)。設定するまではローカル保存のみで動作します。
