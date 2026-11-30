@@ -293,14 +293,16 @@ const __siriusInitPerf = (() => {
     // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
     // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
     const parallelDataStarted = __siriusInitPerf.start('試合CSV・会場メモ・会場カタログ取得（先行並列）');
-    const matchRowsPromise = getPublishedMatchRows();
-    const memoPromise = loadGroundMemosFromSheet();
-    const catalogPromise = loadSiriusGroundCatalog();
+    const parallelDataPromise = Promise.all([
+      getPublishedMatchRows(),
+      loadGroundMemosFromSheet(),
+      loadSiriusGroundCatalog(),
+    ]);
 
     const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
-    const [matchRows, memoOk, catalogOk] = await __siriusInitPerf.measure(
+    const [matchRows] = await __siriusInitPerf.measure(
       '試合CSV・会場メモ・会場カタログ取得（並列）',
-      ()=>Promise.all([matchRowsPromise, memoPromise, catalogPromise])
+      ()=>parallelDataPromise
     );
     __siriusInitPerf.end(parallelDataStarted);
     const liveOk = await loadMatchesFromSheet({silent:true, rows:matchRows});
