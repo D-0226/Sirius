@@ -280,13 +280,14 @@ const __siriusInitPerf = (() => {
   }catch(e){ console.error('coordinate adjustment failed',e); }
 
   // ネットワーク処理の前に、チーム一覧と地図を確定表示する。
+  const initialUiToken = __siriusInitPerf.start('初期チーム一覧・地図UI反映');
   renderList();
   updateGuide();
   fixMapSize();
-  __siriusInitPerf.end(__siriusInitPerf.start('初期チーム一覧・地図UI反映完了')); 
   if(points.length){
     try{ map.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lng])), {padding:[40,40]}); }catch(e){ console.error('map fit failed',e); }
   }
+  __siriusInitPerf.end(initialUiToken);
 
   try{
     // 会場マスタを先に確定し、その後に試合CSVを取り込む。
