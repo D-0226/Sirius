@@ -207,15 +207,48 @@ function renderInitialMarkersInBatches(list, batchSize=24){
 }
 
 
+/* ---------------- initialization performance diagnostics ---------------- */
+// 計測のみを行い、初期化順序・表示内容・データ更新動作は変更しない。
+const __siriusInitPerf = (() => {
+  const startedAt = performance.now();
+  const rows = [];
+  const start = label => ({label, at:performance.now()});
+  const end = token => {
+    const row = {処理:token.label, ms:Math.round((performance.now()-token.at)*10)/10};
+    rows.push(row);
+    console.info('[SIRIUS INIT PERF]', row);
+  };
+  const measure = async (label, fn) => {
+    const token = start(label);
+    try { return await fn(); }
+    finally { end(token); }
+  };
+  const report = () => {
+    const total = Math.round((performance.now()-startedAt)*10)/10;
+    console.groupCollapsed('[SIRIUS INIT PERF] 初期化計測結果 ('+total+' ms)');
+    console.table(rows);
+    console.info('初期化開始からの経過:', total, 'ms');
+    const nav = performance.getEntriesByType('navigation')[0];
+    const paints = performance.getEntriesByType('paint');
+    if(nav) console.info('Navigation:', {domContentLoaded:Math.round(nav.domContentLoadedEventEnd-nav.startTime), load:Math.round(nav.loadEventEnd-nav.startTime), transferSize:nav.transferSize});
+    if(paints.length) console.table(paints.map(p=>({項目:p.name, ms:Math.round(p.startTime)})));
+    console.groupEnd();
+  };
+  return {start,end,measure,report};
+})();
+
 /* ---------------- init ---------------- */
 (async function init(){
   // 試合予定は既存の戦績・地図処理とは独立して取得する。
-  try{ loadSiriusUpcomingMatches(); }catch(e){ console.error('SIRIUS upcoming schedule load failed',e); }
+  try{
+    const upcomingStarted = __siriusInitPerf.start('試合予定API（非同期）');
+    loadSiriusUpcomingMatches().finally(()=>__siriusInitPerf.end(upcomingStarted));
+  }catch(e){ console.error('SIRIUS upcoming schedule load failed',e); }
 
   // まずチームを即時表示。外部CSV/グラウンド取得でエラーが起きても、
   // 地図本体が「0地点」のまま止まらないようにする。
-  try{ await loadPersisted(); }catch(e){ console.error('persist load failed',e); }
-  try{ await loadUnmatchedOpponents(); }catch(e){ console.error('unmatched opponent load failed',e); }
+  try{ await __siriusInitPerf.measure('保存済みチームデータ読込',()=>loadPersisted()); }catch(e){ console.error('persist load failed',e); }
+  try{ await __siriusInitPerf.measure('未登録対戦相手データ読込',()=>loadUnmatchedOpponents()); }catch(e){ console.error('unmatched opponent load failed',e); }
 
   try{
     if(points.length===0){
@@ -235,7 +268,7 @@ function renderInitialMarkersInBatches(list, batchSize=24){
       }
     }
     // マーカー生成を分割し、ブラウザの描画を途中で止めない。
-    await renderInitialMarkersInBatches(points);
+    await __siriusInitPerf.measure('初期マーカー生成 ('+points.length+'件)',()=>renderInitialMarkersInBatches(points));
   }catch(e){
     console.error('initial marker initialization failed',e);
     toast('チーム初期データの表示に失敗しました');
@@ -247,29 +280,31 @@ function renderInitialMarkersInBatches(list, batchSize=24){
   }catch(e){ console.error('coordinate adjustment failed',e); }
 
   // ネットワーク処理の前に、チーム一覧と地図を確定表示する。
+  const initialUiToken = __siriusInitPerf.start('初期チーム一覧・地図UI反映');
   renderList();
   updateGuide();
   fixMapSize();
   if(points.length){
     try{ map.fitBounds(L.latLngBounds(points.map(p=>[p.lat,p.lng])), {padding:[40,40]}); }catch(e){ console.error('map fit failed',e); }
   }
+  __siriusInitPerf.end(initialUiToken);
 
   try{
     // 会場マスタを先に確定し、その後に試合CSVを取り込む。
     // 並列取得だと試合CSVが先に完了して、会場マスタ未読込のまま履歴が未登録扱いになるため順序を固定する。
-    const groundsOk = await loadGroundsFromSheet();
-    const [liveOk] = await Promise.all([
+    const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
+    const [liveOk] = await __siriusInitPerf.measure('試合CSV・会場メモ・会場カタログ取得（並列）',()=>Promise.all([
       loadMatchesFromSheet({silent:true}),
       loadGroundMemosFromSheet(),
       loadSiriusGroundCatalog(),
-    ]);
+    ]));
     if(groundsOk){
       rebuildGroundMatchLinksAndFindUnknowns();
       refreshGroundMarkers();
       // 予定APIがグラウンド読込より先に完了していても、ここで予定会場を取り込む。
       if(typeof addUpcomingGroundCandidates==='function' && Array.isArray(siriusUpcomingMatches)) addUpcomingGroundCandidates(siriusUpcomingMatches);
       // 試合オブジェクトに会場が保持されていない場合に備え、公開CSV自体からも会場列を走査する。
-      const venueScan = await discoverUnregisteredGroundsFromPublishedCsv();
+      const venueScan = await __siriusInitPerf.measure('公開CSVの未登録会場走査',()=>discoverUnregisteredGroundsFromPublishedCsv());
       if(venueScan.ok && venueScan.venueColumn){
         // CSV走査で見つかった未登録会場も仮ピン検索の対象にする。
         void plotUnregisteredGroundCandidates(15);
@@ -311,4 +346,5 @@ function renderInitialMarkersInBatches(list, batchSize=24){
   fixMapSize();
   setTimeout(fixMapSize,200);
   setTimeout(declutterLabels,400);
+  __siriusInitPerf.report();
 })();
