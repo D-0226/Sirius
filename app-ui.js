@@ -300,8 +300,7 @@ const __siriusInitPerf = (() => {
   __siriusInitPerf.end(initialUiToken);
 
   try{
-    // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
-    // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
+    // 試合CSVの取得は初期化冒頭で先行開始済み。importRows() は会場マスター確定後に実行する。
     // 会場カタログは未登録会場の補助表示にのみ使用するため、初期化完了を待たず後続処理で遅延取得する。
     // plotUnregisteredGroundCandidates() が必要時に loadSiriusGroundCatalog() を呼び出す。
 
