@@ -321,6 +321,5 @@ function renderInitialMarkersInBatches(list, batchSize=24){
   setTimeout(declutterLabels,400);
 
   // 会場メモの最新化は初期化完了後に行い、画面表示を待たせない。
-  const memoRefreshToken=__siriusInitPerf.start('会場メモCSV（バックグラウンド更新）');
-  void loadGroundMemosFromSheet().finally(()=>__siriusInitPerf.end(memoRefreshToken));
+  void loadGroundMemosFromSheet();
 })();
