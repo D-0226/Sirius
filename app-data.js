@@ -574,7 +574,7 @@ function createTeamPointLookup(){
     if(!point && TEAM_NAME_ALIASES[clean]) point=exact.get(TEAM_NAME_ALIASES[clean]);
     if(!point) point=normalized.get(normalizeForMatch(clean));
     if(!point){
-      const base=clean.replace(/[\\s\\u3000]+[AB]$/i,'').trim();
+      const base=clean.replace(/[\s\u3000]+[AB]$/i,'').trim();
       if(base && base!==clean) point=exact.get(base)||normalized.get(normalizeForMatch(base));
     }
     return point||null;
