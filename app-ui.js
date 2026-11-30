@@ -248,6 +248,13 @@ const __siriusInitPerf = (() => {
     loadSiriusUpcomingMatches().finally(()=>__siriusInitPerf.end(upcomingStarted));
   }catch(e){ console.error('SIRIUS upcoming schedule load failed',e); }
 
+  // 試合CSVはチームデータ・マーカーの初期化と独立しているため、最初に取得を開始する。
+  // CSV取得完了は後段の会場マスター適用後まで待ち、既存の会場名解決順序を維持する。
+  const parallelDataStarted = __siriusInitPerf.start('試合CSV取得（先行・初期化と並行）');
+  const parallelDataPromise = getPublishedMatchRows();
+  // 後段で await するまでの間に取得失敗しても unhandled rejection にしない。
+  parallelDataPromise.catch(()=>{});
+
   // まずチームを即時表示。外部CSV/グラウンド取得でエラーが起きても、
   // 地図本体が「0地点」のまま止まらないようにする。
   try{ await __siriusInitPerf.measure('保存済みチームデータ読込',()=>loadPersisted()); }catch(e){ console.error('persist load failed',e); }
@@ -295,10 +302,8 @@ const __siriusInitPerf = (() => {
   try{
     // 会場マスタと依存しないデータ取得は先行開始し、待ち時間を重ねる。
     // 試合CSVの importRows() は会場マスタ確定後に実行し、会場名解決の順序を維持する。
-    const parallelDataStarted = __siriusInitPerf.start('試合CSV取得（先行）');
     // 会場カタログは未登録会場の補助表示にのみ使用するため、初期化完了を待たず後続処理で遅延取得する。
     // plotUnregisteredGroundCandidates() が必要時に loadSiriusGroundCatalog() を呼び出す。
-    const parallelDataPromise = getPublishedMatchRows();
 
     const groundsOk = await __siriusInitPerf.measure('グラウンドマスタ取得',()=>loadGroundsFromSheet());
     const matchRows = await __siriusInitPerf.measure(
