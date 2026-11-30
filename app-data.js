@@ -53,10 +53,11 @@ async function fetchAndImportCsv(url){
   importRows(rows);
 }
 
-async function loadMatchesFromSheet({silent=false} = {}){
+async function loadMatchesFromSheet({silent=false, rows=null} = {}){
   let ok = true;
   try{
-    await fetchAndImportCsv(ALL_GRADES_CSV_URL);
+    if(Array.isArray(rows)) importRows(rows);
+    else await fetchAndImportCsv(ALL_GRADES_CSV_URL);
   }catch(err){
     console.error('全学年データ タブの取得に失敗', err);
     ok = false;
