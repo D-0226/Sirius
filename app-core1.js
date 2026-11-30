@@ -416,7 +416,58 @@ const GROUND_MEMO_WRITE_URL = 'https://script.google.com/macros/s/AKfycbwo1C-XsW
 // grounds_memo タブを「ウェブに公開」したCSV URL(読み込み用)。設定するまでは自分のブラウザのメモのみ表示されます。
 const GROUND_MEMO_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTEA-Qh6qyA6ODIbsqqYmWh7AfABhhpJbpXLi571XVoj86uHFJaWgDYt3vbVKOm9gO3Y9i5Vxjqesub/pub?gid=1404825293&single=true&output=csv';
 
-let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';function loadGroundMemoPosts(){try{const x=JSON.parse(localStorage.getItem(GROUND_MEMO_LOCAL_KEY)||'{}');Object.keys(x).forEach(k=>groundMemoCache[k]=Array.isArray(x[k])?x[k]:[x[k]]);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>{const n=k.slice(12),v=localStorage.getItem(k)||'';if(v&&!groundMemoCache[n])groundMemoCache[n]=[{date:'',poster:'',memo:v}]})}catch(e){}}function saveGroundMemoPosts(){try{localStorage.setItem(GROUND_MEMO_LOCAL_KEY,JSON.stringify(groundMemoCache))}catch(e){}}async function loadGroundMemosFromSheet(){if(!GROUND_MEMO_CSV_URL){groundMemoCache={};return}try{const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'no-store'});if(!r.ok)throw Error(r.status);const rows=parseCSV(await r.text()),hi=rows.findIndex(r=>r.map(c=>String(c).trim()).includes('ground'));if(hi<0)throw Error('grounds_memo CSVにground列がありません');const h=rows[hi].map(c=>String(c).trim()),ig=h.indexOf('ground'),im=h.indexOf('memo'),id=h.indexOf('date')>=0?h.indexOf('date'):h.indexOf('updated_at'),ip=h.indexOf('poster')>=0?h.indexOf('poster'):h.indexOf('author');if(ig<0||im<0)throw Error('grounds_memo CSVに必須列がありません');const sheetCache={};for(let i=hi+1;i<rows.length;i++){const row=rows[i],n=String(row[ig]||'').trim(),m=String(row[im]||'').trim();if(!n||!m)continue;const p={date:id>=0?String(row[id]||''):'',poster:ip>=0?String(row[ip]||''):'',memo:m},z=sheetCache[n]||(sheetCache[n]=[]);if(!z.some(x=>x.memo===p.memo&&x.date===p.date&&x.poster===p.poster))z.push(p)}groundMemoCache=sheetCache;try{localStorage.removeItem(GROUND_MEMO_LOCAL_KEY);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>localStorage.removeItem(k))}catch(storageError){}saveGroundMemoPosts()}catch(e){groundMemoCache={};console.error('ground memo sheet fetch failed; local memo data ignored',e)}}function getGroundMemoPosts(n){return groundMemoCache[n]||[]}async function addGroundMemoPost(n,m,poster){m=String(m||'').trim();if(!m)return false;const p={date:new Date().toISOString(),poster:String(poster||'').trim(),memo:m};(groundMemoCache[n]||(groundMemoCache[n]=[])).unshift(p);saveGroundMemoPosts();if(!GROUND_MEMO_WRITE_URL)return true;try{await fetch(GROUND_MEMO_WRITE_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'append',ground:n,memo:m,poster:p.poster,date:p.date})});return true}catch(e){return false}}
+let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';function loadGroundMemoPosts(){try{const x=JSON.parse(localStorage.getItem(GROUND_MEMO_LOCAL_KEY)||'{}');Object.keys(x).forEach(k=>groundMemoCache[k]=Array.isArray(x[k])?x[k]:[x[k]]);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>{const n=k.slice(12),v=localStorage.getItem(k)||'';if(v&&!groundMemoCache[n])groundMemoCache[n]=[{date:'',poster:'',memo:v}]})}catch(e){}}function saveGroundMemoPosts(){try{localStorage.setItem(GROUND_MEMO_LOCAL_KEY,JSON.stringify(groundMemoCache))}catch(e){}}async function loadGroundMemosFromSheet(){
+  if(!GROUND_MEMO_CSV_URL){groundMemoCache={};return}
+  const totalStarted=performance.now();
+  try{
+    const fetchStarted=performance.now();
+    const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'no-store'});
+    const fetchMs=performance.now()-fetchStarted;
+    if(!r.ok)throw Error(r.status);
+    const textStarted=performance.now();
+    const csvText=await r.text();
+    const textMs=performance.now()-textStarted;
+    const csvParseStarted=performance.now();
+    const rows=parseCSV(csvText);
+    const csvParseMs=performance.now()-csvParseStarted;
+    const applyStarted=performance.now();
+    const hi=rows.findIndex(r=>r.map(c=>String(c).trim()).includes('ground'));
+    if(hi<0)throw Error('grounds_memo CSVにground列がありません');
+    const h=rows[hi].map(c=>String(c).trim()),ig=h.indexOf('ground'),im=h.indexOf('memo'),id=h.indexOf('date')>=0?h.indexOf('date'):h.indexOf('updated_at'),ip=h.indexOf('poster')>=0?h.indexOf('poster'):h.indexOf('author');
+    if(ig<0||im<0)throw Error('grounds_memo CSVに必須列がありません');
+    const sheetCache={};
+    let memoRows=0;
+    for(let i=hi+1;i<rows.length;i++){
+      const row=rows[i],n=String(row[ig]||'').trim(),m=String(row[im]||'').trim();
+      if(!n||!m)continue;
+      const p={date:id>=0?String(row[id]||''):'',poster:ip>=0?String(row[ip]||''):'',memo:m},z=sheetCache[n]||(sheetCache[n]=[]);
+      if(!z.some(x=>x.memo===p.memo&&x.date===p.date&&x.poster===p.poster)){z.push(p);memoRows++}
+    }
+    groundMemoCache=sheetCache;
+    try{localStorage.removeItem(GROUND_MEMO_LOCAL_KEY);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>localStorage.removeItem(k))}catch(storageError){}
+    saveGroundMemoPosts();
+    const applyMs=performance.now()-applyStarted;
+    console.info('[SIRIUS DATA PERF]',{
+      処理:'会場メモCSV',
+      fetchMs:Math.round(fetchMs*10)/10,
+      textMs:Math.round(textMs*10)/10,
+      csvParseMs:Math.round(csvParseMs*10)/10,
+      applyMs:Math.round(applyMs*10)/10,
+      totalMs:Math.round((performance.now()-totalStarted)*10)/10,
+      bytes:new Blob([csvText]).size,
+      rows:rows.length,
+      memos:memoRows,
+      grounds:Object.keys(sheetCache).length
+    });
+  }catch(e){
+    groundMemoCache={};
+    console.error('[SIRIUS DATA PERF] 会場メモCSV取得失敗',{
+      totalMs:Math.round((performance.now()-totalStarted)*10)/10,
+      error:e
+    });
+    console.error('ground memo sheet fetch failed; local memo data ignored',e);
+  }
+}function getGroundMemoPosts(n){return groundMemoCache[n]||[]}async function addGroundMemoPost(n,m,poster){m=String(m||'').trim();if(!m)return false;const p={date:new Date().toISOString(),poster:String(poster||'').trim(),memo:m};(groundMemoCache[n]||(groundMemoCache[n]=[])).unshift(p);saveGroundMemoPosts();if(!GROUND_MEMO_WRITE_URL)return true;try{await fetch(GROUND_MEMO_WRITE_URL,{method:'POST',mode:'no-cors',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action:'append',ground:n,memo:m,poster:p.poster,date:p.date})});return true}catch(e){return false}}
 function groundAccuracyLabel(a){
   const x=(a||'').toString().trim().toUpperCase();
   return ({A:'正確な場所',B:'公式活動場所・主会場',C:'市町村・地域の代表地点',D:'位置未確認'})[x] || '未設定';
