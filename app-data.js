@@ -837,7 +837,7 @@ function importRowsImpl(rows){
     // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
     void saveUnmatchedOpponents();
     console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
-      rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
+      schema:'legacy',rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
       added,dup,noTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
       ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10]))
     });
@@ -863,7 +863,9 @@ function importRowsImpl(rows){
     const iMatchType = col('matchType')>=0?col('matchType'):col('試合区分');
     const iPlace = ['place','venue','ground','場所','会場','グラウンド','試合会場','会場名'].map(k=>col(k)).find(i=>i>=0) ?? -1;
     let added=0, dup=0, noTeam=0, internalAdded=0, internalDup=0, venueRows=0, venueLinked=0, scannedRows=0, skippedNoTeam=0;
-    const unmatched = new Set(), unmatchedPlaces = new Set();
+    const simpleImportStarted=performance.now();
+    const phaseMs={existingKeyBuild:0,groundUpsert:0,teamLookup:0,duplicateCheck:0,matchInsert:0,markerRefresh:0,renderList:0,persist:0};
+    const addSimplePhase=(name,started)=>{phaseMs[name]+=performance.now()-started;};    const unmatched = new Set(), unmatchedPlaces = new Set();
     const venueNameStats = new Map();
     const touched = new Set();
     const existingKeys = new Set();
@@ -871,7 +873,10 @@ function importRowsImpl(rows){
     const unmatchedOpponentIndex = new Map();
     unmatchedOpponents.forEach(item=>{const name=String(item.name||'').trim();if(name&&!unmatchedOpponentIndex.has(name))unmatchedOpponentIndex.set(name,item);});
     console.info('MATCH_CSV_SIMPLE_SCHEMA_DIAG_v1',{headerIndex:headerIdx,header,columns:{team:iTeam,date:iDate,place:iPlace,category:iCat,score:iScore,result:iRes,siriusTeam:iSiriusTeam},rowCount:rows.length,firstRows:rows.slice(headerIdx+1,headerIdx+4)});
+    const existingKeyStarted=performance.now();
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
+    const initialExistingKeyCount=existingKeys.size;
+    addSimplePhase('existingKeyBuild',existingKeyStarted);
     for(let i=headerIdx+1;i<rows.length;i++){
       const r = rows[i]||[];
       if(r.every(c=> c===undefined || c===null || String(c).trim()==='')) continue;
@@ -899,14 +904,18 @@ function importRowsImpl(rows){
       if(place){
         venueRows++;
         const venueOpponent = teamRaw || siriusTeam || '対戦相手未記載';
+        const groundStarted=performance.now();
         const ok = upsertGroundMatch(place,{date,category,opponent:venueOpponent,score,result});
+        addSimplePhase('groundUpsert',groundStarted);
         if(ok) venueLinked++; else unmatchedPlaces.add(place);
       }
       if(!teamRaw){ skippedNoTeam++; continue; }
       const isInternal = matchTypeRaw==='internal' || matchTypeRaw==='チーム内' ||
         (isSiriusTeamName(teamRaw) && isSiriusTeamName(siriusTeam));
       if(isInternal){
+        const insertStarted=performance.now();
         const inserted=upsertInternalMatch({team:teamRaw,siriusTeam:siriusTeam,date,category,score,pkScore,result});
+        addSimplePhase('matchInsert',insertStarted);
         if(inserted) internalAdded++; else internalDup++;
         continue;
       }
@@ -914,23 +923,37 @@ function importRowsImpl(rows){
         console.warn('SIRIUSチーム名ですが相手側チーム区分が不明なため、対外戦績から除外:', teamRaw, date, category);
         continue;
       }
+      const teamLookupStarted=performance.now();
       const p = findTeamPoint(teamRaw);
+      addSimplePhase('teamLookup',teamLookupStarted);
       if(!p){ noTeam++; unmatched.add(teamRaw); queueUnmatchedOpponent(teamRaw, {date, category, score, result, siriusTeam:(typeof siriusTeam !== 'undefined' ? siriusTeam : '')}); continue; }
       const match = {date, category, score, result, siriusTeam, pkScore, matchType:'external', opponentTeamName:teamRaw, place};
-      if(hasMatchKey(existingKeys, p.id, match)){
+      const duplicateStarted=performance.now();
+      const isDuplicate=hasMatchKey(existingKeys, p.id, match);
+      let existing=null;
+      if(isDuplicate){
         // 既存戦績に会場列が後から追加された場合、会場名だけを補完する。
-        const existing=(p.matches||[]).find(m=>matchKey(p.id,m,!!m.opponentTeamName)===matchKey(p.id,match,true));
+        existing=(p.matches||[]).find(m=>matchKey(p.id,m,!!m.opponentTeamName)===matchKey(p.id,match,true));
         if(existing && place && !existing.place) existing.place=place;
-        dup++; continue;
       }
+      addSimplePhase('duplicateCheck',duplicateStarted);
+      if(isDuplicate){ dup++; continue; }
+      const insertStarted=performance.now();
       addMatch(p.id, match, {silent:true});
       existingKeys.add(matchKey(p.id, match, true));
+      addSimplePhase('matchInsert',insertStarted);
       touched.add(p.id);
       added++;
     }
+    const markerStarted=performance.now();
     touched.forEach(id=>{ const p = points.find(pp=>pp.id===id); if(p) refreshMarkerVisual(p); });
+    addSimplePhase('markerRefresh',markerStarted);
+    const renderStarted=performance.now();
     renderList();
+    addSimplePhase('renderList',renderStarted);
+    const persistStarted=performance.now();
     persist();
+    addSimplePhase('persist',persistStarted);
     void saveUnmatchedOpponents().then(()=>autoRegisterUnmatchedOpponentsBatch());
     const venueNameReport=[...venueNameStats.entries()].map(([name,stat])=>({name,rows:stat.rows,canonicalGround:stat.canonicalGround,matchedRows:stat.matchedRows,unmatchedRows:stat.unmatchedRows,status:stat.unmatchedRows===0?'matched':stat.matchedRows===0?'unmatched':'mixed'})).sort((a,b)=>b.rows-a.rows||a.name.localeCompare(b.name,'ja'));
     const venueAudit={scannedRows,skippedNoTeam,placeColumnIndex:iPlace,venueRows,venueLinked,uniqueVenueNames:venueNameReport.length,matchedUniqueVenueNames:venueNameReport.filter(x=>x.status==='matched').length,unmatchedUniqueVenueNames:venueNameReport.filter(x=>x.status!=='matched').length,unmatchedVenueCount:unmatchedPlaces.size,unmatchedVenueNames:[...unmatchedPlaces],venueNameReport};
@@ -943,6 +966,13 @@ function importRowsImpl(rows){
     if(noTeam) msg += `／該当チーム無し${noTeam}件`;
     toast(msg);
     if(unmatched.size) console.warn('未マッチのチーム名:', [...unmatched]);
+    const phaseTotal=Object.values(phaseMs).reduce((sum,value)=>sum+value,0);
+    console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
+      schema:'simple',rows:scannedRows,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
+      added,dup,noTeam,internalAdded,internalDup,skippedNoTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
+      ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10])),
+      otherMs:Math.round(Math.max(0,performance.now()-simpleImportStarted-phaseTotal)*10)/10
+    });
     return;
   }
   // 拠点形式: name/名称, lat/緯度, lng/経度, note/メモ, url/リンク
