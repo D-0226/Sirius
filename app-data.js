@@ -31,41 +31,13 @@ let publishedMatchRowsPromise = null;
 function getPublishedMatchRows(){
   if(!publishedMatchRowsPromise){
     publishedMatchRowsPromise = (async()=>{
-      const totalStarted = performance.now();
-      const fetchStarted = performance.now();
       const res = await fetch(ALL_GRADES_CSV_URL, {cache:'default'});
-      const fetchMs = performance.now() - fetchStarted;
       if(!res.ok) throw new Error('HTTP '+res.status);
-      const textStarted = performance.now();
       const csvText = await res.text();
-      const textMs = performance.now() - textStarted;
-      const resource = performance.getEntriesByName(ALL_GRADES_CSV_URL).slice(-1)[0];
-      const cacheDiagnostics = {
-        transferSize:resource ? resource.transferSize : null,
-        encodedBodySize:resource ? resource.encodedBodySize : null,
-        decodedBodySize:resource ? resource.decodedBodySize : null,
-        cacheControl:res.headers.get('cache-control'),
-        etag:res.headers.get('etag'),
-        lastModified:res.headers.get('last-modified'),
-        responseType:res.type
-      };
-      const parseStarted = performance.now();
-      const rows = parseCSV(csvText);
-      const parseMs = performance.now() - parseStarted;
-      console.info('[SIRIUS DATA PERF]', {
-        処理:'試合CSV',
-        fetchMs:Math.round(fetchMs*10)/10,
-        textMs:Math.round(textMs*10)/10,
-        parseMs:Math.round(parseMs*10)/10,
-        totalMs:Math.round((performance.now()-totalStarted)*10)/10,
-        bytes:new Blob([csvText]).size,
-        rows:rows.length,
-        cache:cacheDiagnostics
-      });
-      return rows;
+      return parseCSV(csvText);
     })().catch(error=>{
       publishedMatchRowsPromise = null;
-      console.error('[SIRIUS DATA PERF] 試合CSV取得失敗',error);
+      console.error('試合CSV取得失敗',error);
       throw error;
     });
   }
@@ -115,7 +87,6 @@ function loadSiriusGroundCatalog({force=false} = {}){
     return Promise.resolve(false);
   }
   siriusGroundCatalogLoadPromise = new Promise(resolve=>{
-    const requestStarted = performance.now();
     const callbackName = '__siriusGroundCatalogCallback_' + Date.now() + '_' + Math.floor(Math.random()*100000);
     const script = document.createElement('script');
     let finished = false;
@@ -139,15 +110,6 @@ function loadSiriusGroundCatalog({force=false} = {}){
       if(payload && payload.ok && Array.isArray(payload.grounds)){
         siriusGroundCatalog = payload.grounds;
         siriusGroundCatalogLoaded = true;
-        const resource = performance.getEntriesByName(script.src).slice(-1)[0];
-        console.info('[SIRIUS DATA PERF]', {
-          処理:'会場カタログAPI',
-          totalMs:Math.round((performance.now()-requestStarted)*10)/10,
-          rows:payload.grounds.length,
-          coordinateRows:payload.grounds.filter(g=>g.lat!==null && g.lat!=='' && g.lng!==null && g.lng!=='' && Number.isFinite(Number(g.lat)) && Number.isFinite(Number(g.lng))).length,
-          transferSize:resource ? resource.transferSize : null,
-          encodedBodySize:resource ? resource.encodedBodySize : null
-        });
         finish(true);
       }else{
         console.warn('会場カタログAPI応答が不正です', payload && payload.error);
@@ -183,11 +145,6 @@ function loadCachedSiriusUpcomingMatches(){
       matches:cached.matches,
       fetchedAt:cached.fetchedAt || '',
       cached:true
-    });
-    console.info('[SIRIUS UPCOMING CACHE]', {
-      status:'hit',
-      rows:cached.matches.length,
-      cachedAt:cached.cachedAt || ''
     });
     return true;
   }catch(error){
@@ -228,12 +185,6 @@ function loadSiriusUpcomingMatches(){
       finished = true;
       clearTimeout(timer);
       cleanup();
-      console.info('[SIRIUS UPCOMING PERF]',{
-        処理:'試合予定API',
-        totalMs:Math.round((performance.now()-requestStarted)*10)/10,
-        result:ok?'success':'failure',
-        cacheUsed:siriusUpcomingCacheAvailable
-      });
       resolve(ok);
     };
     const cleanup = ()=>{
@@ -719,19 +670,10 @@ async function autoRegisterUnmatchedOpponentsBatch(maxItems=5){
   }
   await saveUnmatchedOpponents();
   if(registered){await persist();renderList();updateGuide();toast('未登録チーム '+registered+'件を位置候補付きで初期登録しました');}
-  console.info('未登録チーム位置バッチ:',{registered,held,remaining:unmatchedOpponents.length});
-  if(held)console.warn('位置を特定できず保留したチーム:',unmatchedOpponents.map(x=>x.name));
 }
 // rows: array of arrays (raw cell values). Auto-detects header row & shape, then imports.
 function importRows(rows){
-  const __started=performance.now();
-  try{return importRowsImpl(rows);}
-  finally{console.info('[SIRIUS DATA PERF]',{
-    処理:'試合CSV取込(importRows)',
-    totalMs:Math.round((performance.now()-__started)*10)/10,
-    rows:Array.isArray(rows)?rows.length:0,
-    teams:Array.isArray(points)?points.length:0
-  });}
+  return importRowsImpl(rows);
 }
 function importRowsImpl(rows){
   // find a plausible header row within the first 15 rows
@@ -750,10 +692,6 @@ function importRowsImpl(rows){
   const col = name => header.indexOf(name);
 
   if(header.includes('日付') && header.includes('FC名')){
-    console.info('MATCH_CSV_IMPORT_DIAG_v2',{
-      rowCount:rows.length,headerIndex:headerIdx,placeColumnIndex:header.indexOf('場所'),
-      header,firstDataRow:rows[headerIdx+1]||null
-    });
     // 元シート形式: 日付,開始時間,終了時間,場所,引率,TM名,カテゴリ,自チームスコア,相手チームスコア,得失点,勝敗,相手チーム名,備考,FC名
     const iDate=col('日付'), iCat=col('カテゴリ'), iMy=col('自チームスコア'), iOpp=col('相手チームスコア'), iRes=col('勝敗'), iTeam=col('FC名'), iPlace=col('場所');
     let added=0, dup=0, noTeam=0, venueRows=0, venueLinked=0; const unmatched = new Set(); const touched = new Set();
@@ -836,18 +774,11 @@ function importRowsImpl(rows){
     addPhase('persist',persistStarted);
     // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
     void saveUnmatchedOpponents();
-    console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
-      schema:'legacy',rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
-      added,dup,noTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
-      ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10]))
-    });
     let msg = `戦績 ${added}件登録`;
     if(dup) msg += `／重複${dup}件スキップ`;
     if(noTeam) msg += `／該当チーム無し${noTeam}件`;
     if(unmatchedPlaces.size) msg += `／未登録グラウンド${unmatchedPlaces.size}件`;
     toast(msg);
-    if(unmatched.size) console.warn('未マッチのチーム名:', [...unmatched]);
-    if(unmatchedPlaces.size) console.warn('座標未登録のグラウンド:', [...unmatchedPlaces]);
     return;
   }
 
@@ -872,7 +803,6 @@ function importRowsImpl(rows){
     const findTeamPointForImport = createTeamPointLookup();
     const unmatchedOpponentIndex = new Map();
     unmatchedOpponents.forEach(item=>{const name=String(item.name||'').trim();if(name&&!unmatchedOpponentIndex.has(name))unmatchedOpponentIndex.set(name,item);});
-    console.info('MATCH_CSV_SIMPLE_SCHEMA_DIAG_v1',{headerIndex:headerIdx,header,columns:{team:iTeam,date:iDate,place:iPlace,category:iCat,score:iScore,result:iRes,siriusTeam:iSiriusTeam},rowCount:rows.length,firstRows:rows.slice(headerIdx+1,headerIdx+4)});
     const existingKeyStarted=performance.now();
     points.forEach(p=> (p.matches||[]).forEach(m=> existingKeys.add(matchKey(p.id, m, !!m.opponentTeamName))));
     const initialExistingKeyCount=existingKeys.size;
@@ -969,23 +899,11 @@ function importRowsImpl(rows){
     void saveUnmatchedOpponents().then(()=>autoRegisterUnmatchedOpponentsBatch());
     const venueNameReport=[...venueNameStats.entries()].map(([name,stat])=>({name,rows:stat.rows,canonicalGround:stat.canonicalGround,matchedRows:stat.matchedRows,unmatchedRows:stat.unmatchedRows,status:stat.unmatchedRows===0?'matched':stat.matchedRows===0?'unmatched':'mixed'})).sort((a,b)=>b.rows-a.rows||a.name.localeCompare(b.name,'ja'));
     const venueAudit={scannedRows,skippedNoTeam,placeColumnIndex:iPlace,venueRows,venueLinked,uniqueVenueNames:venueNameReport.length,matchedUniqueVenueNames:venueNameReport.filter(x=>x.status==='matched').length,unmatchedUniqueVenueNames:venueNameReport.filter(x=>x.status!=='matched').length,unmatchedVenueCount:unmatchedPlaces.size,unmatchedVenueNames:[...unmatchedPlaces],venueNameReport};
-    // ブラウザConsoleから全会場名・出現件数・照合先をコピーできるようにする。読み取り専用。
-    window.SIRIUS_GROUND_VENUE_AUDIT=venueAudit;
-    console.info('GROUND_HISTORY_IMPORT_DIAG_SIMPLE_v3',venueAudit);
     let msg = `対外戦績 ${added}件登録`;
     if(dup) msg += `／重複${dup}件スキップ`;
     if(internalAdded || internalDup) msg += `／チーム内対戦 ${internalAdded}件追加・重複${internalDup}件`;
     if(noTeam) msg += `／該当チーム無し${noTeam}件`;
     toast(msg);
-    if(unmatched.size) console.warn('未マッチのチーム名:', [...unmatched]);
-    const phaseTotal=Object.values(phaseMs).reduce((sum,value)=>sum+value,0);
-    console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
-      schema:'simple',rows:scannedRows,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
-      added,dup,noTeam,internalAdded,internalDup,skippedNoTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
-      ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10])),
-      measuredMs:Math.round(phaseTotal*10)/10,
-      otherMs:Math.round(Math.max(0,performance.now()-simpleImportStarted-phaseTotal)*10)/10
-    });
     return;
   }
   // 拠点形式: name/名称, lat/緯度, lng/経度, note/メモ, url/リンク
@@ -1288,18 +1206,11 @@ window.runSiriusReadOnlyAudit = async function(){
   report.sheet.unmatchedVenueRows=[...venues.values()].reduce((n,x)=>n+x.count,0);
   report.sheet.uniqueUnmatchedVenues=venues.size;
   report.sheet.unmatchedVenueSamples=[...venues.values()].sort((a,b)=>b.count-a.count).slice(0,30);
-  console.group('FC SIRIUS 読み取り専用監査');
-  console.log('概要',report);
-  console.table(report.sheet.unmatchedNameSamples);
-  console.table(report.sheet.unmatchedVenueSamples);
-  console.groupEnd();
   try{
     const blob=new Blob([JSON.stringify(report,null,2)],{type:'application/json'});
     const url=URL.createObjectURL(blob);
     const a=document.createElement('a'); a.href=url; a.download='sirius-readonly-audit-'+new Date().toISOString().slice(0,10)+'.json';
     document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
-    console.info('監査JSONをダウンロードしました。データ変更・登録・ジオコーディングは実行していません。');
-  }catch(e){ console.warn('監査JSONのダウンロードに失敗しました。概要はコンソールを確認してください。',e); }
+  }catch(e){ console.warn('監査JSONのダウンロードに失敗しました。',e); }
   return report;
 };
-console.info('読み取り専用監査を利用できます。ブラウザ開発者ツールのConsoleで runSiriusReadOnlyAudit() を実行してください。');
