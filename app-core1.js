@@ -416,10 +416,18 @@ const GROUND_MEMO_WRITE_URL = 'https://script.google.com/macros/s/AKfycbwo1C-XsW
 // grounds_memo タブを「ウェブに公開」したCSV URL(読み込み用)。設定するまでは自分のブラウザのメモのみ表示されます。
 const GROUND_MEMO_CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTEA-Qh6qyA6ODIbsqqYmWh7AfABhhpJbpXLi571XVoj86uHFJaWgDYt3vbVKOm9gO3Y9i5Vxjqesub/pub?gid=1404825293&single=true&output=csv';
 
-let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';function loadGroundMemoPosts(){try{const x=JSON.parse(localStorage.getItem(GROUND_MEMO_LOCAL_KEY)||'{}');Object.keys(x).forEach(k=>groundMemoCache[k]=Array.isArray(x[k])?x[k]:[x[k]]);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0&&k!==GROUND_MEMO_LOCAL_KEY).forEach(k=>{const n=k.slice(12),v=localStorage.getItem(k)||'';if(v&&!groundMemoCache[n])groundMemoCache[n]=[{date:'',poster:'',memo:v}]})}catch(e){}}function saveGroundMemoPosts(){try{localStorage.setItem(GROUND_MEMO_LOCAL_KEY,JSON.stringify(groundMemoCache))}catch(e){}}async function loadGroundMemosFromSheet(){
+let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';const GROUND_MEMO_REFRESH_KEY='ground_memo_posts_refreshed_at_v1';const GROUND_MEMO_TTL_MS=5*60*1000;function loadGroundMemoPosts(){try{const x=JSON.parse(localStorage.getItem(GROUND_MEMO_LOCAL_KEY)||'{}');Object.keys(x).forEach(k=>groundMemoCache[k]=Array.isArray(x[k])?x[k]:[x[k]]);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0&&k!==GROUND_MEMO_LOCAL_KEY).forEach(k=>{const n=k.slice(12),v=localStorage.getItem(k)||'';if(v&&!groundMemoCache[n])groundMemoCache[n]=[{date:'',poster:'',memo:v}]})}catch(e){}}function saveGroundMemoPosts(){try{localStorage.setItem(GROUND_MEMO_LOCAL_KEY,JSON.stringify(groundMemoCache))}catch(e){}}async function loadGroundMemosFromSheet(){
   if(!GROUND_MEMO_CSV_URL)return
   const totalStarted=performance.now();
   try{
+    // 保存済みデータが5分以内なら通信せず、同期復元したメモをそのまま利用する。
+    let refreshedAt=0;
+    try{ refreshedAt=Number(localStorage.getItem(GROUND_MEMO_REFRESH_KEY)||0); }catch(storageError){}
+    const cacheAge=Date.now()-refreshedAt;
+    if(refreshedAt>0 && cacheAge>=0 && cacheAge<GROUND_MEMO_TTL_MS){
+      console.info('[SIRIUS DATA PERF]',{処理:'会場メモCSV',status:'local-cache-hit',cacheAgeMs:Math.round(cacheAge),totalMs:Math.round((performance.now()-totalStarted)*10)/10});
+      return;
+    }
     const fetchStarted=performance.now();
     const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'default'});
     const fetchMs=performance.now()-fetchStarted;
@@ -453,8 +461,18 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
       const p={date:id>=0?String(row[id]||''):'',poster:ip>=0?String(row[ip]||''):'',memo:m},z=sheetCache[n]||(sheetCache[n]=[]);
       if(!z.some(x=>x.memo===p.memo&&x.date===p.date&&x.poster===p.poster)){z.push(p);memoRows++}
     }
+    // 取得中に追加されたメモや、まだシートへ反映されていないローカルメモを失わないよう統合する。
+    Object.keys(groundMemoCache||{}).forEach(name=>{
+      const target=sheetCache[name]||(sheetCache[name]=[]);
+      (Array.isArray(groundMemoCache[name])?groundMemoCache[name]:[]).forEach(memo=>{
+        if(!target.some(x=>x.memo===memo.memo&&x.date===memo.date&&x.poster===memo.poster)) target.push(memo);
+      });
+    });
     groundMemoCache=sheetCache;
-    try{localStorage.removeItem(GROUND_MEMO_LOCAL_KEY);Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0).forEach(k=>localStorage.removeItem(k))}catch(storageError){}
+    try{
+      Object.keys(localStorage).filter(k=>k.indexOf('ground_memo_')===0&&k!==GROUND_MEMO_LOCAL_KEY).forEach(k=>localStorage.removeItem(k));
+      localStorage.setItem(GROUND_MEMO_REFRESH_KEY,String(Date.now()));
+    }catch(storageError){}
     saveGroundMemoPosts();
     // 最新メモを取得したら、既存の会場ポップアップ内容も更新する。
     Object.values(grounds||{}).forEach(g=>{
