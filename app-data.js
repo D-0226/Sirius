@@ -837,7 +837,7 @@ function importRowsImpl(rows){
     // 未登録チームは保留キューへ保存するだけにし、初期化直後の大量ジオコーディングは行わない。
     void saveUnmatchedOpponents();
     console.info('[SIRIUS DATA PERF] 試合CSV取込内訳',{
-      rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
+      schema:'legacy',rows:rows.length-headerIdx-1,initialExistingKeys:initialExistingKeyCount,touchedTeams:touched.size,
       added,dup,noTeam,venueRows,venueLinked,unmatchedVenues:unmatchedPlaces.size,
       ...Object.fromEntries(Object.entries(phaseMs).map(([key,value])=>[key,Math.round(value*10)/10]))
     });
