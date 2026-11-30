@@ -930,7 +930,7 @@ function importRowsImpl(rows){
         continue;
       }
       const teamLookupStarted=performance.now();
-      const p = findTeamPoint(teamRaw);
+      const p = findTeamPointForImport(teamRaw);
       addSimplePhase('teamLookup',teamLookupStarted);
       if(!p){
         noTeam++; unmatched.add(teamRaw);
