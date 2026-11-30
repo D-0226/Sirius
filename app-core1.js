@@ -661,9 +661,8 @@ function addUpcomingGroundCandidates(matches){
 async function discoverUnregisteredGroundsFromPublishedCsv(){
   if(typeof ALL_GRADES_CSV_URL==='undefined'||typeof parseCSV!=='function') return {ok:false,reason:'試合CSV設定がありません'};
   try{
-    const response=await fetch(ALL_GRADES_CSV_URL,{cache:'no-store'});
-    if(!response.ok) throw new Error('CSV HTTP '+response.status);
-    const rows=parseCSV(await response.text());
+    // 戦績取込で取得済みのCSVを再利用し、同一CSVの二重通信を防ぐ。
+    const rows=await getPublishedMatchRows();
     const headerIndex=rows.findIndex(row=>
       (row.includes('日付')&&row.includes('FC名'))||
       ((row.includes('team')||row.includes('チーム名'))&&(row.includes('date')||row.includes('日付')))
