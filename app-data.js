@@ -33,12 +33,22 @@ function getPublishedMatchRows(){
     publishedMatchRowsPromise = (async()=>{
       const totalStarted = performance.now();
       const fetchStarted = performance.now();
-      const res = await fetch(ALL_GRADES_CSV_URL, {cache:'no-store'});
+      const res = await fetch(ALL_GRADES_CSV_URL, {cache:'default'});
       const fetchMs = performance.now() - fetchStarted;
       if(!res.ok) throw new Error('HTTP '+res.status);
       const textStarted = performance.now();
       const csvText = await res.text();
       const textMs = performance.now() - textStarted;
+      const resource = performance.getEntriesByName(ALL_GRADES_CSV_URL).slice(-1)[0];
+      const cacheDiagnostics = {
+        transferSize:resource ? resource.transferSize : null,
+        encodedBodySize:resource ? resource.encodedBodySize : null,
+        decodedBodySize:resource ? resource.decodedBodySize : null,
+        cacheControl:res.headers.get('cache-control'),
+        etag:res.headers.get('etag'),
+        lastModified:res.headers.get('last-modified'),
+        responseType:res.type
+      };
       const parseStarted = performance.now();
       const rows = parseCSV(csvText);
       const parseMs = performance.now() - parseStarted;
@@ -49,7 +59,8 @@ function getPublishedMatchRows(){
         parseMs:Math.round(parseMs*10)/10,
         totalMs:Math.round((performance.now()-totalStarted)*10)/10,
         bytes:new Blob([csvText]).size,
-        rows:rows.length
+        rows:rows.length,
+        cache:cacheDiagnostics
       });
       return rows;
     })().catch(error=>{
