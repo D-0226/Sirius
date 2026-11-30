@@ -421,12 +421,22 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
   const totalStarted=performance.now();
   try{
     const fetchStarted=performance.now();
-    const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'no-store'});
+    const r=await fetch(GROUND_MEMO_CSV_URL,{cache:'default'});
     const fetchMs=performance.now()-fetchStarted;
     if(!r.ok)throw Error(r.status);
     const textStarted=performance.now();
     const csvText=await r.text();
     const textMs=performance.now()-textStarted;
+    const resource=performance.getEntriesByName(GROUND_MEMO_CSV_URL).slice(-1)[0];
+    const cacheDiagnostics={
+      transferSize:resource?resource.transferSize:null,
+      encodedBodySize:resource?resource.encodedBodySize:null,
+      decodedBodySize:resource?resource.decodedBodySize:null,
+      cacheControl:r.headers.get('cache-control'),
+      etag:r.headers.get('etag'),
+      lastModified:r.headers.get('last-modified'),
+      responseType:r.type
+    };
     const csvParseStarted=performance.now();
     const rows=parseCSV(csvText);
     const csvParseMs=performance.now()-csvParseStarted;
@@ -462,7 +472,8 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';functi
       bytes:new Blob([csvText]).size,
       rows:rows.length,
       memos:memoRows,
-      grounds:Object.keys(sheetCache).length
+      grounds:Object.keys(sheetCache).length,
+      cache:cacheDiagnostics
     });
   }catch(e){
     // 通信失敗時は localStorage から復元した最後のメモを保持する。
