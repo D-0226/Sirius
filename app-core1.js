@@ -668,13 +668,7 @@ function rebuildGroundMatchLinksAndFindUnknownsImpl(){
   });
 }
 function rebuildGroundMatchLinksAndFindUnknowns(){
-  const __started=performance.now();
-  try{return rebuildGroundMatchLinksAndFindUnknownsImpl();}
-  finally{console.info('[SIRIUS DATA PERF]',{
-    処理:'会場履歴再紐付け',
-    totalMs:Math.round((performance.now()-__started)*10)/10,
-    grounds:Object.keys(grounds||{}).length
-  });}
+  return rebuildGroundMatchLinksAndFindUnknownsImpl();
 }
 
 
@@ -784,13 +778,7 @@ function refreshGroundMarkersImpl(){
   Object.values(grounds).forEach(g=> renderGroundMarker(g));
   applyGroundGradeFilter();
 }function refreshGroundMarkers(){
-  const __started=performance.now();
-  try{return refreshGroundMarkersImpl();}
-  finally{console.info('[SIRIUS DATA PERF]',{
-    処理:'グラウンドマーカー更新',
-    totalMs:Math.round((performance.now()-__started)*10)/10,
-    grounds:Object.keys(grounds||{}).length
-  });}
+  return refreshGroundMarkersImpl();
 }
 
 
