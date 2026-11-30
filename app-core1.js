@@ -424,7 +424,7 @@ let groundMemoCache={};const GROUND_MEMO_LOCAL_KEY='ground_memo_posts_v2';const 
     let refreshedAt=0;
     try{ refreshedAt=Number(localStorage.getItem(GROUND_MEMO_REFRESH_KEY)||0); }catch(storageError){}
     const cacheAge=Date.now()-refreshedAt;
-    if(refreshedAt>0 && cacheAge>=0 && cacheAge<GROUND_MEMO_TTL_MS){
+    if(Object.keys(groundMemoCache||{}).length>0 && refreshedAt>0 && cacheAge>=0 && cacheAge<GROUND_MEMO_TTL_MS){
       console.info('[SIRIUS DATA PERF]',{処理:'会場メモCSV',status:'local-cache-hit',cacheAgeMs:Math.round(cacheAge),totalMs:Math.round((performance.now()-totalStarted)*10)/10});
       return;
     }
