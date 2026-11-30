@@ -630,7 +630,7 @@ function upsertGroundMatch(placeName, info){
 
 /* ---------------- 未登録会場の検出と仮プロット ---------------- */
 // 座標はOSM/Nominatimの検索候補。マスタには書き込まず、確認用の仮ピンとしてのみ表示する。
-function rebuildGroundMatchLinksAndFindUnknowns(){
+function rebuildGroundMatchLinksAndFindUnknownsImpl(){
   // importRows() はCSVの各行から会場履歴を直接 grounds[].matches に登録する。
   // 既存チームデータは重複判定により place が補完されない場合があるため、
   // points[].matches の再走査を理由に、CSVから登録済みの履歴を消去してはならない。
@@ -667,6 +667,16 @@ function rebuildGroundMatchLinksAndFindUnknowns(){
     samples:linkedGrounds.slice(0,8).map(g=>({ground:g.name,count:g.matches.length}))
   });
 }
+function rebuildGroundMatchLinksAndFindUnknowns(){
+  const __started=performance.now();
+  try{return rebuildGroundMatchLinksAndFindUnknownsImpl();}
+  finally{console.info('[SIRIUS DATA PERF]',{
+    処理:'会場履歴再紐付け',
+    totalMs:Math.round((performance.now()-__started)*10)/10,
+    grounds:Object.keys(grounds||{}).length
+  });}
+}
+
 
 function addUpcomingGroundCandidates(matches){
   let scanned=0;
@@ -768,12 +778,22 @@ async function plotUnregisteredGroundCandidates(maxSearches=15){
 
 
 
-function refreshGroundMarkers(){
+function refreshGroundMarkersImpl(){
   Object.values(groundMarkers).forEach(m=> map.removeLayer(m));
   groundMarkers = {};
   Object.values(grounds).forEach(g=> renderGroundMarker(g));
   applyGroundGradeFilter();
+}function refreshGroundMarkers(){
+  const __started=performance.now();
+  try{return refreshGroundMarkersImpl();}
+  finally{console.info('[SIRIUS DATA PERF]',{
+    処理:'グラウンドマーカー更新',
+    totalMs:Math.round((performance.now()-__started)*10)/10,
+    grounds:Object.keys(grounds||{}).length
+  });}
 }
+
+
 const groundModeHint=document.getElementById('groundModeHint');
 if(groundModeHint) groundModeHint.addEventListener('click',()=>{
   const focused=document.body.classList.toggle('ground-focus');
