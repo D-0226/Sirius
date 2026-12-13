@@ -446,6 +446,21 @@ function renderSiriusUpcomingPanel(payload){
         else if(group.info.days === 1) body += '<span style="font-size:10px;background:#ffedd5;color:#9a3412;padding:2px 7px;border-radius:99px">明日</span>';
         body += '</div>';
         body += '<div style="font-size:13px;font-weight:700;margin-top:5px;line-height:1.4;overflow-wrap:anywhere">' + escapeHtml(m.title || '試合予定') + '</div>';
+
+        // 公式予定から取得した補足情報を、存在する項目だけ表示する。
+        // description は現行GASが返す「対象」情報。format/coach/note等はGAS拡張後に表示される。
+        const detailRows = [
+          {label:'対象', value:m.target || m.description},
+          {label:'試合形式', value:m.format || m.matchFormat},
+          {label:'引率', value:m.coach},
+          {label:'備考', value:m.note || m.notes}
+        ];
+        detailRows.forEach(row => {
+          const value = typeof row.value === 'string' ? row.value.trim() : '';
+          if(!value) return;
+          body += '<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;color:#475569"><strong style="flex-shrink:0;color:#64748b">' + escapeHtml(row.label) + '</strong><span>' + escapeHtml(value) + '</span></div>';
+        });
+
         const opponentText = extractUpcomingOpponent(m);
         if(opponentText){
           body += '<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:12px;line-height:1.4;overflow-wrap:anywhere;color:#334155"><strong style="flex-shrink:0;color:#0f766e">対戦相手</strong><span>' + escapeHtml(opponentText) + '</span></div>';
