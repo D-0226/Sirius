@@ -456,7 +456,8 @@ function renderSiriusUpcomingPanel(payload){
           {label:'備考', value:m.note || m.notes}
         ];
         detailRows.forEach(row => {
-          const value = typeof row.value === 'string' ? row.value.trim() : '';
+          let value = typeof row.value === 'string' ? row.value.trim() : '';
+          if(row.label === '対象') value = value.replace(/^対象\\s*[：:]\\s*/, '');
           if(!value) return;
           body += '<div style="display:flex;align-items:flex-start;gap:6px;margin-top:5px;font-size:12px;line-height:1.45;overflow-wrap:anywhere;color:#475569"><strong style="flex-shrink:0;color:#64748b">' + escapeHtml(row.label) + '</strong><span>' + escapeHtml(value) + '</span></div>';
         });
