@@ -261,31 +261,83 @@ function normalizeUpcomingGrade(value){
 // 複数学年表記・全角数字・日本語学年表記をまとめて抽出する。
 function normalizeUpcomingGrades(value){
   const text = String(value || '').toUpperCase()
-    .replace(/[Ｕｕ]/g,'U')
+    .replace(/[Ｕｕ]/g, 'U')
     .replace(/[０-９]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
-    .replace(/[\s\u3000]/g,'')
-    .replace(/[‐‑‒–—―−﹣－]/g,'-')
-    .replace(/／/g,'/')
-    .replace(/．/g,'.');
-  const grades = (text.match(/U-?\d{1,2}/g) || []).map(match => normalizeUpcomingGrade(match));
+    .replace(/[\s\u3000]/g, '')
+    .replace(/[‐‑‒–—―−﹣－]/g, '-')
+    .replace(/／/g, '/')
+    .replace(/．/g, '.');
 
-  // U-6.7 / U6・7 / U-6/U-7 などの複数学年表記を吸収する。
-  const shorthandPattern = /U-?(\d{1,2})[.・\/、,＋+&](\d{1,2})(?!\d)/g;
+  const grades = [];
+
+  // 学年表記をU学年の数値に変換する。
+  const toGradeNumber = token => {
+    const value = String(token || '');
+    const uMatch = value.match(/^U-?(\d{1,2})$/);
+    if(uMatch) return Number(uMatch[1]);
+
+    const yearMatch = value.match(/^([1-6一二三四五六])年生?$/);
+    if(yearMatch){
+      const yearMap = {
+        '1':7, '2':8, '3':9, '4':10, '5':11, '6':12,
+        '一':7, '二':8, '三':9, '四':10, '五':11, '六':12
+      };
+      return yearMap[yearMatch[1]];
+    }
+
+    if(/^(園児|年少|年中|年長|幼児)$/.test(value)) return 6;
+    return null;
+  };
+
+  // U-6.7.8、U-6/7/8 などの連続表記をすべて展開する。
+  const shorthandPattern = /U-?\d{1,2}(?:[.・/、,＋+&]\d{1,2})+/g;
   let shorthand;
   while((shorthand = shorthandPattern.exec(text)) !== null){
-    grades.push('U-' + Number(shorthand[1]), 'U-' + Number(shorthand[2]));
+    const numbers = shorthand[0].match(/\d{1,2}/g) || [];
+    numbers.forEach(number => grades.push('U-' + Number(number)));
   }
 
-  // 1年生、１年生、一年生などの表記をU学年へ変換する。
+  // U-6、U-7 などの単独表記を取得する。
+  const uPattern = /U-?\d{1,2}/g;
+  let uMatch;
+  while((uMatch = uPattern.exec(text)) !== null){
+    grades.push('U-' + Number(uMatch[0].match(/\d{1,2}/)[0]));
+  }
+
+  // 1年生、２年生、一年生などの表記をU学年へ変換する。
   const yearPattern = /([1-6一二三四五六])年生?/g;
   let year;
-  const yearMap = {'1':7,'2':8,'3':9,'4':10,'5':11,'6':12,'一':7,'二':8,'三':9,'四':10,'五':11,'六':12};
+  const yearMap = {
+    '1':7, '2':8, '3':9, '4':10, '5':11, '6':12,
+    '一':7, '二':8, '三':9, '四':10, '五':11, '六':12
+  };
   while((year = yearPattern.exec(text)) !== null){
     grades.push('U-' + yearMap[year[1]]);
   }
+
+  // 園児・年少・年中・年長・幼児は従来どおりU-6として扱う。
   if(/園児|年少|年中|年長|幼児/.test(text)) grades.push('U-6');
 
-  return grades.length ? [...new Set(grades)] : [normalizeUpcomingGrade(value)];
+  // 「年少～2年生」「1年生～3年生」などの範囲表記を展開する。
+  const endpoint = '(?:U-?\\d{1,2}|園児|年少|年中|年長|幼児|[1-6一二三四五六]年生?)';
+  const rangePattern = new RegExp('(' + endpoint + ')(?:～|〜|~|から|-)(' + endpoint + ')', 'g');
+  let range;
+  while((range = rangePattern.exec(text)) !== null){
+    const startGrade = toGradeNumber(range[1]);
+    const endGrade = toGradeNumber(range[2]);
+    if(startGrade !== null && endGrade !== null){
+      const step = startGrade <= endGrade ? 1 : -1;
+      for(let grade = startGrade; ; grade += step){
+        grades.push('U-' + grade);
+        if(grade === endGrade) break;
+      }
+    }
+  }
+
+  // 重複を除去。学年が判定できない場合は従来関数に委ねる。
+  return grades.length
+    ? [...new Set(grades)]
+    : [normalizeUpcomingGrade(value)];
 }
 function parseUpcomingDate(value){
   const text = String(value || '').trim();
